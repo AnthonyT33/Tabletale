@@ -14,6 +14,12 @@
 .dispatch_usage_log.jsonl
 .embeddings/
 
+# --- Personal settings (token, players' names) ---
+/config.local.toml
+
+# --- Private overlay repo sharing this working folder (see its README) ---
+/.git-private/
+
 # --- Python ---
 __pycache__/
 *.py[cod]

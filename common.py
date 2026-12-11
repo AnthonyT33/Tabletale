@@ -12,8 +12,14 @@ TARGET_SR = 16000  # Whisper and pyannote both work at 16 kHz mono
 MANIFEST = "manifest.json"
 
 
+def config_path():
+    """Your own settings go in config.local.toml (git-ignored); config.toml is the shipped default."""
+    local = ROOT / "config.local.toml"
+    return local if local.exists() else ROOT / "config.toml"
+
+
 def load_config():
-    with open(ROOT / "config.toml", "rb") as f:
+    with open(config_path(), "rb") as f:
         cfg = tomllib.load(f)
     token = cfg.get("final", {}).get("hf_token")
     if token:

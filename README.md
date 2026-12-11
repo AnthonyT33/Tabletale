@@ -25,9 +25,9 @@ It installs the **cu126** build of PyTorch on purpose: newer CUDA builds dropped
    - https://huggingface.co/pyannote/speaker-diarization-3.1
    - https://huggingface.co/pyannote/segmentation-3.0
 3. Settings → Access Tokens → create a **Read** token.
-4. Paste it into `config.toml` under `hf_token`.
+4. Set it as the `HF_TOKEN` environment variable (in a Command Prompt: `setx HF_TOKEN hf_...`, then open a new window), or paste it under `hf_token` in `config.local.toml` (step 5).
 
-**5. Edit `config.toml`.**
+**5. Make your own settings file.** Copy `config.toml` to `config.local.toml` and edit the copy. The app uses `config.local.toml` when it exists, and git ignores it, so your token and your players' names are never committed.
 - `my_name`: your name.
 - `num_table_speakers`: how many *other* people are on the call. Getting this right is the biggest single accuracy boost.
 - `initial_prompt`: add character, NPC and place names so Whisper spells them right.
@@ -83,8 +83,13 @@ To change what the summaries contain (for example, an XP tracker or a "what each
 | `record.py` / `record.bat` | Records a session |
 | `live.py` | Rough transcript during the game |
 | `process.py` / `process_latest.bat` | Final transcript, speaker names, Claude hand-off |
-| `config.toml` | All settings |
+| `config.toml` | Default settings (copy to `config.local.toml` to change them) |
+| `config.local.toml` | Your settings, if present (never committed) |
 | `claude_prompt.md` | What Claude is asked to produce |
 | `campaign_notes.md` | Your running campaign notes (paste Claude's update here) |
 | `voiceprints.json` | Saved player voices (created automatically) |
 | `sessions\<date>\` | Audio chunks, `live_transcript.md`, `transcript.md`, `speakers.json`, `for_claude.md` |
+
+## License
+
+MIT, see [LICENSE](LICENSE). The pyannote models are downloaded separately and are covered by their own terms on Hugging Face.

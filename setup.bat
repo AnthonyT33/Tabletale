@@ -24,7 +24,7 @@ python -c "import torch; print('GPU:', torch.cuda.get_device_name(0) if torch.cu
 echo.
 python record.py --list-devices
 echo.
-echo Setup complete. Next: put your Hugging Face token in config.toml (README step 4), then run record.bat.
+echo Setup complete. Next: copy config.toml to config.local.toml and add your Hugging Face token (README steps 4-5), then run record.bat.
 pause
 exit /b 0
 
