@@ -1,0 +1,39 @@
+# --- Local-only Claude Code agent + memory framework ---
+# Agents, skills, hooks, project memory, specs and the generated backbone map
+# live only on the developer's machine. They must never be pushed to this
+# public repo.
+/CLAUDE.md
+/CLAUDE.local.md
+/.claude/
+/scripts/
+/docs/specs/
+/docs/backbone/
+/docs/journeys/
+.search_log.jsonl
+.dispatch_log.jsonl
+.dispatch_usage_log.jsonl
+.embeddings/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# --- Session data (audio, transcripts, voiceprints: private, never commit) ---
+sessions/
+voiceprints.json
+*.flac
+*.wav
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

@@ -1,0 +1,48 @@
+# D&D Session Transcriber settings
+
+[session]
+output_dir = "sessions"     # session folders are created here
+chunk_seconds = 60          # audio is saved in chunks this long; a power cut loses at most one chunk
+my_name = "Anthony"         # label for your own microphone
+table_label = "Table"       # label for everyone else in the live (rough) transcript
+
+[audio]
+# Leave blank to use the Windows default devices.
+# Run `python record.py --list-devices` to see names; any part of a name works.
+mic_device = ""
+speaker_device = ""         # the output Chrome plays Roll20 through (headphones, speakers...)
+
+[live]
+# Rough transcript written during the game. Keep the model small so the GTX 1060 keeps up.
+enabled = true
+model = "small"             # tiny / base / small / medium
+device = "cuda"             # "cpu" if the GPU gives trouble
+compute_type = "int8"
+language = "en"
+
+[final]
+# The overnight pass: better model + speaker identification.
+model = "large-v3-turbo"
+device = "cuda"
+compute_type = "int8"       # int8 is the right choice for a GTX 1060 (no fast float16)
+language = "en"
+beam_size = 5
+
+# How many people are on the Roll20 voice call besides you. 0 = let it guess.
+# Setting this correctly is the single biggest help for speaker accuracy.
+num_table_speakers = 0
+
+# Hugging Face token for the pyannote models (see README). Or set the HF_TOKEN environment variable.
+hf_token = ""
+
+# How similar a voice must be to a saved voiceprint to be named automatically (0-1).
+match_threshold = 0.55
+
+# Names and words Whisper should spell correctly. Put character names, places and NPCs here.
+initial_prompt = "A Dungeons & Dragons game on Roll20. Dungeon Master, initiative, saving throw, d20, hit points, armor class."
+
+[party]
+# Who plays whom. Used when handing the session to Claude for a summary.
+# Names on the left should match the names you give speakers (and my_name above).
+# "Anthony" = "Dungeon Master"
+# "Dave" = "Thorin Ironfoot, dwarf fighter"

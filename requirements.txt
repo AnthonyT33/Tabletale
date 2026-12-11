@@ -1,0 +1,9 @@
+# Install torch FIRST from the CUDA 12.6 index (see README). Newer CUDA builds drop GTX 10-series support.
+numpy<2
+scipy
+soundfile
+PyAudioWPatch
+faster-whisper>=1.1.0
+pyannote.audio==3.3.2
+# 1.x removed an option pyannote 3.3 relies on
+huggingface_hub<1.0
