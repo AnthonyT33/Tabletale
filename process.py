@@ -14,13 +14,15 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
 
 from common import (MANIFEST, ROOT, TARGET_SR as SR, atomic_write_json, atomic_write_text,
-                    fmt_ts, load_config, load_whisper)
+                    load_config, load_whisper)
+from core import naming, timeline
+from core.handoff import MIC, build_for_claude, build_transcript
+from core.naming import update_voiceprints
+from core.safe_globals import load_with_allowlist
+from core.transcript import assign_words, group_words
 
-TRACKS = ("mic", "table")
-MIC = "__mic__"
 VOICEPRINTS = ROOT / "voiceprints.json"
 DIAR_MODEL = "pyannote/speaker-diarization-3.1"
 
@@ -29,25 +31,15 @@ DIAR_MODEL = "pyannote/speaker-diarization-3.1"
 
 def assemble_track(session_dir, manifest, track):
     """Lay the chunk files out on one timeline; gaps (e.g. after a power cut) become silence."""
-    every = [c for t in TRACKS for c in manifest["chunks"][t]]
-    if not every:
-        return np.zeros(0, np.float32)
-    end = max(c["start"] + c["duration"] for c in every)
-    audio = np.zeros(int(end * SR) + 1, np.float32)
-    for c in manifest["chunks"][track]:
-        path = session_dir / c["file"]
-        try:
-            data, sr = sf.read(path, dtype="float32")
-        except Exception as e:
-            print(f"  skipping unreadable {c['file']}: {e}")
-            continue
-        if data.ndim > 1:
-            data = data.mean(axis=1)
-        i = int(round(c["start"] * SR))
-        n = min(len(data), len(audio) - i)
-        if n > 0:
-            audio[i:i + n] = data[:n]
-    return audio
+    import soundfile as sf
+
+    def read_chunk(entry):
+        return sf.read(session_dir / entry["file"], dtype="float32")[0]
+
+    def on_unreadable(entry, error):
+        print(f"  skipping unreadable {entry['file']}: {error}")
+
+    return timeline.assemble_track(manifest, track, read_chunk, on_unreadable)
 
 
 # ---------------------------------------------------------------- transcription
@@ -76,9 +68,6 @@ def transcribe(model, audio, fcfg, label, words):
 
 # ---------------------------------------------------------------- diarization
 
-TRUSTED_PREFIXES = ("torch.", "pyannote.")
-
-
 def _load_pipeline(token):
     """Load pyannote while keeping PyTorch's safe-loading check on.
 
@@ -86,25 +75,17 @@ def _load_pipeline(token):
     their own helper types, so we allow exactly those (and only from torch/pyannote).
     """
     import importlib
-    import pickle
-    import re
 
     import torch
     from pyannote.audio import Pipeline
     from pyannote.audio.core.task import Problem, Resolution, Specifications
     from torch.torch_version import TorchVersion
 
+    def allow(module, name):
+        torch.serialization.add_safe_globals([getattr(importlib.import_module(module), name)])
+
     torch.serialization.add_safe_globals([TorchVersion, Specifications, Problem, Resolution])
-    for _ in range(10):
-        try:
-            return Pipeline.from_pretrained(DIAR_MODEL, use_auth_token=token)
-        except pickle.UnpicklingError as e:
-            m = re.search(r"GLOBAL ([\w.]+)", str(e))
-            if not m or not m.group(1).startswith(TRUSTED_PREFIXES):
-                raise
-            module, _, name = m.group(1).rpartition(".")
-            torch.serialization.add_safe_globals([getattr(importlib.import_module(module), name)])
-    raise RuntimeError("Couldn't load the speaker-ID model checkpoints.")
+    return load_with_allowlist(lambda: Pipeline.from_pretrained(DIAR_MODEL, use_auth_token=token), allow)
 
 
 def diarize(audio, cfg):
@@ -133,60 +114,7 @@ def diarize(audio, cfg):
     return turns, labels, np.asarray(centroids, dtype=np.float32)
 
 
-def assign_words(words, turns, frame=0.05):
-    """Give each word the speaker who was talking during it (shorter turns win where they overlap)."""
-    if not turns:
-        return [None] * len(words)
-    labels = sorted({t[2] for t in turns})
-    idx = {l: i for i, l in enumerate(labels)}
-    grid = np.full(int(max(t[1] for t in turns) / frame) + 2, -1, np.int32)
-    for s, e, l in sorted(turns, key=lambda t: t[1] - t[0], reverse=True):
-        grid[int(s / frame):int(e / frame) + 1] = idx[l]
-    labelled = np.flatnonzero(grid >= 0)
-    out = []
-    for w in words:
-        a = int(w["start"] / frame)
-        b = max(a + 1, int(w["end"] / frame) + 1)
-        hit = grid[a:b]
-        hit = hit[hit >= 0]
-        if len(hit):
-            out.append(labels[np.bincount(hit).argmax()])
-            continue
-        mid = (a + b) // 2
-        j = np.searchsorted(labelled, mid)
-        near = [labelled[k] for k in (j - 1, j) if 0 <= k < len(labelled)]
-        best = min(near, key=lambda f: abs(f - mid)) if near else None
-        out.append(labels[grid[best]] if best is not None and abs(best - mid) * frame <= 1.0 else None)
-    prev = None
-    for i, l in enumerate(out):  # words in a gap inherit the previous speaker
-        if l is None:
-            out[i] = prev
-        else:
-            prev = l
-    return out
-
-
-def group_words(words, speakers, gap=2.0):
-    utts = []
-    for w, s in zip(words, speakers):
-        s = s or "UNKNOWN"
-        if utts and utts[-1]["speaker"] == s and w["start"] - utts[-1]["end"] <= gap:
-            utts[-1]["text"] += w["word"]
-            utts[-1]["end"] = w["end"]
-        else:
-            utts.append({"start": w["start"], "end": w["end"], "speaker": s, "text": w["word"]})
-    for u in utts:
-        u["text"] = u["text"].strip()
-    return [u for u in utts if u["text"]]
-
-
 # ---------------------------------------------------------------- naming
-
-def _unit(v):
-    v = np.asarray(v, np.float32)
-    n = np.linalg.norm(v)
-    return v / n if n > 0 and np.all(np.isfinite(v)) else None
-
 
 def load_voiceprints():
     if VOICEPRINTS.exists():
@@ -195,122 +123,49 @@ def load_voiceprints():
     return {}
 
 
-def match_voiceprints(labels, centroids, voiceprints, threshold):
-    pairs = []
-    for i, label in enumerate(labels):
-        c = _unit(centroids[i])
-        if c is None:
-            continue
-        for name, vp in voiceprints.items():
-            v = _unit(vp["embedding"])
-            if v is not None and len(v) == len(c):
-                pairs.append((float(c @ v), label, name))
-    matched, used = {}, set()
-    for sim, label, name in sorted(pairs, reverse=True):
-        if sim >= threshold and label not in matched and name not in used:
-            matched[label] = (name, sim)
-            used.add(name)
-    return matched
-
-
 def build_speakers(labels, centroids, turns, cfg):
-    talk = {l: 0.0 for l in labels}
-    for s, e, l in turns:
-        talk[l] = talk.get(l, 0.0) + (e - s)
-    matched = match_voiceprints(labels, centroids, load_voiceprints(), cfg["final"].get("match_threshold", 0.55))
-    speakers = {}
-    for rank, l in enumerate(sorted(labels, key=lambda x: -talk[x]), start=1):
-        name, sim = matched.get(l, ("", None))
-        speakers[l] = {
-            "name": name,
-            "placeholder": f"Speaker {rank}",
-            "talk_minutes": round(talk[l] / 60, 1),
-            "sample_clip": f"speakers/{l}.flac",
-            "matched_voiceprint": round(sim, 3) if sim is not None else None,
-            "saved_voiceprint": False,
-        }
-    return speakers
+    return naming.build_speakers(labels, centroids, turns, load_voiceprints(),
+                                 cfg["final"].get("match_threshold", 0.55))
 
 
 def save_voiceprints(speakers, labels, centroids):
     vps = load_voiceprints()
-    saved = []
-    for i, l in enumerate(labels):
-        s = speakers.get(l)
-        name = (s or {}).get("name", "").strip()
-        if not name or name == "-" or s.get("saved_voiceprint") == name:
-            continue
-        c = _unit(centroids[i])
-        if c is None:
-            continue
-        old = vps.get(name)
-        if old and len(old["embedding"]) == len(c):
-            n = old["count"]
-            emb = (np.asarray(old["embedding"]) * n + c) / (n + 1)
-            vps[name] = {"embedding": emb.tolist(), "count": n + 1}
-        else:
-            vps[name] = {"embedding": c.tolist(), "count": 1}
-        s["saved_voiceprint"] = name
-        saved.append(name)
+    saved = update_voiceprints(vps, speakers, labels, centroids)
     if saved:
         atomic_write_json(VOICEPRINTS, vps)
         print(f"  voiceprints saved/updated: {', '.join(sorted(set(saved)))}")
 
 
 def write_sample_clips(session_dir, audio, turns, labels, seconds=12):
+    import soundfile as sf
     out = session_dir / "speakers"
     out.mkdir(exist_ok=True)
-    for l in labels:
-        mine = [t for t in turns if t[2] == l]
+    for label in labels:
+        mine = [t for t in turns if t[2] == label]
         if not mine:
             continue
         s, e, _ = max(mine, key=lambda t: t[1] - t[0])
         clip = audio[int(s * SR):int(min(e, s + seconds) * SR)]
-        sf.write(out / f"{l}.flac", clip, SR, subtype="PCM_16")
+        sf.write(out / f"{label}.flac", clip, SR, subtype="PCM_16")
 
 
 # ---------------------------------------------------------------- output
 
 def render(session_dir, mic_utts, table_utts, speakers, my_name):
-    def who(u):
-        if u["speaker"] == MIC:
-            return my_name
-        s = speakers.get(u["speaker"])
-        if not s:
-            return "Unknown"
-        return s["name"].strip() or s["placeholder"]
-
-    lines, rows = [], []
-    for u in sorted(mic_utts + table_utts, key=lambda u: u["start"]):
-        name = who(u)
-        if name == "-":
-            continue
-        if rows and rows[-1]["speaker"] == name and u["start"] - rows[-1]["end"] <= 2.0:
-            rows[-1]["text"] += " " + u["text"]
-            rows[-1]["end"] = u["end"]
-        else:
-            rows.append({"start": round(u["start"], 2), "end": round(u["end"], 2), "speaker": name, "text": u["text"]})
-
-    cast = [my_name] + sorted({(s["name"].strip() or s["placeholder"]) for s in speakers.values() if s["name"].strip() != "-"})
-    lines = [f"# Session transcript: {session_dir.name}", "", f"Speakers: {', '.join(cast)}", ""]
-    lines += [f"[{fmt_ts(r['start'])}] **{r['speaker']}:** {r['text']}" for r in rows]
-    atomic_write_text(session_dir / "transcript.md", "\n".join(lines) + "\n")
+    rows, text = build_transcript(session_dir.name, mic_utts, table_utts, speakers, my_name)
+    atomic_write_text(session_dir / "transcript.md", text)
     atomic_write_json(session_dir / "transcript.json", rows)
     return len(rows)
 
 
 def write_for_claude(session_dir, cfg):
     """One file to give Claude: instructions + who plays whom + campaign notes + transcript."""
-    parts = [(ROOT / "claude_prompt.md").read_text(encoding="utf-8").strip(), "", "# 1. Who plays whom", ""]
-    party = cfg.get("party", {})
-    parts += [f"- {player}: {pc}" for player, pc in party.items()] or ["(not filled in; work it out from the transcript)"]
     notes = ROOT / "campaign_notes.md"
-    parts += ["", "# 2. Campaign notes so far", ""]
-    parts.append(notes.read_text(encoding="utf-8").strip() if notes.exists() and notes.read_text(encoding="utf-8").strip()
-                 else "(none yet: this is the first recorded session)")
-    parts += ["", "# 3. Transcript", "", (session_dir / "transcript.md").read_text(encoding="utf-8")]
+    text = build_for_claude((ROOT / "claude_prompt.md").read_text(encoding="utf-8"), cfg.get("party", {}),
+                            notes.read_text(encoding="utf-8") if notes.exists() else None,
+                            (session_dir / "transcript.md").read_text(encoding="utf-8"))
     out = session_dir / "for_claude.md"
-    atomic_write_text(out, "\n".join(parts))
+    atomic_write_text(out, text)
     return out
 
 
@@ -396,7 +251,7 @@ def main():
 
     print(f"\nDone: {session_dir / 'transcript.md'} ({n} lines)")
     print(f"For Claude: {handoff}")
-    unnamed = [l for l, s in speakers.items() if not s["name"].strip()]
+    unnamed = [label for label, s in speakers.items() if not s["name"].strip()]
     if unnamed:
         print(f"{len(unnamed)} speaker(s) still unnamed. Listen to the clips in {session_dir / 'speakers'},")
         print(f"put names in {f_speakers.name}, then run:  python process.py \"{session_dir}\" --relabel")

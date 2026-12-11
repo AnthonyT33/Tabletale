@@ -1,0 +1,17 @@
+usage: record.py [-h] [--resume SESSION_FOLDER] [--list-devices] [--no-live]
+
+Record a Roll20 session: your mic and the game audio (WASAPI loopback) as two crash-safe tracks.
+
+    python record.py                     start a new session
+    python record.py --resume <folder>   continue a session after a crash or power cut
+    python record.py --list-devices      show audio devices
+    python record.py --no-live           record only, skip the live transcript
+
+Stop with Ctrl+C.
+
+options:
+  -h, --help            show this help message and exit
+  --resume SESSION_FOLDER
+                        continue an existing session
+  --list-devices
+  --no-live             don't run the live transcript

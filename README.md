@@ -1,5 +1,7 @@
 # D&D Session Transcriber (Roll20 + Windows)
 
+[![ci](https://github.com/AnthonyT33/DnD-Transcriber/actions/workflows/ci.yml/badge.svg)](https://github.com/AnthonyT33/DnD-Transcriber/actions/workflows/ci.yml)
+
 Records your Roll20 sessions, writes a rough transcript while you play, then builds a proper transcript with each player's name, plus a file you hand to Claude for the recap and campaign notes.
 
 **How it works**

@@ -1,0 +1,6 @@
+  voiceprints saved/updated: Dave
+
+Done: <SESSION>/transcript.md (9 lines)
+For Claude: <SESSION>/for_claude.md
+1 speaker(s) still unnamed. Listen to the clips in <SESSION>/speakers,
+put names in speakers.json, then run:  python process.py "<SESSION>" --relabel

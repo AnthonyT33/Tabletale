@@ -1,0 +1,26 @@
+{
+  "SPEAKER_00": {
+    "name": "Dave",
+    "placeholder": "Speaker 3",
+    "talk_minutes": 0.8,
+    "sample_clip": "speakers/SPEAKER_00.flac",
+    "matched_voiceprint": null,
+    "saved_voiceprint": "Dave"
+  },
+  "SPEAKER_01": {
+    "name": "-",
+    "placeholder": "Speaker 1",
+    "talk_minutes": 2.0,
+    "sample_clip": "speakers/SPEAKER_01.flac",
+    "matched_voiceprint": null,
+    "saved_voiceprint": false
+  },
+  "SPEAKER_02": {
+    "name": "",
+    "placeholder": "Speaker 2",
+    "talk_minutes": 1.2,
+    "sample_clip": "speakers/SPEAKER_02.flac",
+    "matched_voiceprint": null,
+    "saved_voiceprint": false
+  }
+}

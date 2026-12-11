@@ -1,0 +1,17 @@
+usage: process.py [-h] [--relabel] [--redo] session
+
+Build the final, speaker-labelled transcript for a recorded session.
+
+    python process.py <session folder>             transcribe + identify speakers
+    python process.py <session folder> --relabel   re-render after you edit speakers.json (fast, no GPU)
+    python process.py <session folder> --redo      throw away cached results and start over
+
+Heavy steps are cached in <session>/work/, so if this is interrupted, running it again picks up where it left off.
+
+positional arguments:
+  session
+
+options:
+  -h, --help  show this help message and exit
+  --relabel   re-render using names from speakers.json
+  --redo      ignore cached results

@@ -16,8 +16,8 @@ echo Using %PY%
 if not exist .venv\Scripts\activate.bat %PY% -m venv .venv || goto fail
 call .venv\Scripts\activate.bat
 python -m pip install --upgrade pip
-pip install torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu126 || goto fail
-pip install -r requirements.txt || goto fail
+pip install uv==0.11.32 || goto fail
+uv sync --locked --inexact --no-dev --no-python-downloads || goto fail
 
 echo.
 python -c "import torch; print('GPU:', torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'NOT FOUND (will be slow on CPU)')"

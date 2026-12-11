@@ -1,0 +1,56 @@
+[
+  {
+    "start": 0.2,
+    "end": 3.5,
+    "speaker": "Quinn",
+    "text": "Welcome back, everyone."
+  },
+  {
+    "start": 1.0,
+    "end": 1.3,
+    "speaker": "Unknown",
+    "text": "Hey"
+  },
+  {
+    "start": 36.0,
+    "end": 39.0,
+    "speaker": "Quinn",
+    "text": "Dave, what do you do?"
+  },
+  {
+    "start": 41.0,
+    "end": 45.0,
+    "speaker": "Dave",
+    "text": "I draw my axe,"
+  },
+  {
+    "start": 65.0,
+    "end": 65.9,
+    "speaker": "Dave",
+    "text": "and charge!"
+  },
+  {
+    "start": 66.0,
+    "end": 68.0,
+    "speaker": "Quinn",
+    "text": "Roll for initiative – quickly."
+  },
+  {
+    "start": 91.0,
+    "end": 93.8,
+    "speaker": "Speaker 2",
+    "text": "Wait, what's that noise? Zoë's"
+  },
+  {
+    "start": 121.0,
+    "end": 122.0,
+    "speaker": "Dave",
+    "text": "Hold the door."
+  },
+  {
+    "start": 151.0,
+    "end": 152.3,
+    "speaker": "Speaker 2",
+    "text": "I cast light."
+  }
+]

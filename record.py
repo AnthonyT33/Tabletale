@@ -9,170 +9,14 @@ Stop with Ctrl+C.
 """
 import argparse
 import datetime
-import os
-import queue
 import sys
 import threading
 import time
-from math import gcd
 from pathlib import Path
 
-import numpy as np
-import soundfile as sf
-from scipy.signal import resample_poly
-
-from common import MANIFEST, ROOT, TARGET_SR, atomic_write_json, load_config
-
-TRACKS = ("mic", "table")
-
-
-class Manifest:
-    """Session index: which chunk files exist and where they sit on the session timeline."""
-
-    def __init__(self, session_dir, chunk_seconds):
-        self.path = session_dir / MANIFEST
-        self.lock = threading.Lock()
-        if self.path.exists():
-            import json
-            with open(self.path, encoding="utf-8") as f:
-                self.data = json.load(f)
-        else:
-            self.data = {
-                "session_start_epoch": time.time(),
-                "chunk_seconds": chunk_seconds,
-                "sample_rate": TARGET_SR,
-                "runs": [],
-                "chunks": {t: [] for t in TRACKS},
-            }
-            self.save()
-
-    def next_index(self):
-        return max((c["index"] for t in TRACKS for c in self.data["chunks"][t]), default=-1) + 1
-
-    def start_run(self, offset):
-        with self.lock:
-            self.data["runs"].append({"start_offset": round(offset, 3), "started": datetime.datetime.now().isoformat(timespec="seconds")})
-            self.save()
-
-    def add_chunk(self, track, entry):
-        with self.lock:
-            self.data["chunks"][track].append(entry)
-            self.save()
-
-    def save(self):
-        atomic_write_json(self.path, self.data)
-
-
-class TrackWriter:
-    """Turns a stream of audio blocks into fixed-length 16 kHz FLAC chunks on disk.
-
-    WASAPI loopback delivers nothing while the computer is silent, so gaps are filled with
-    silence based on the wall clock. That keeps both tracks lined up with each other.
-    """
-
-    GAP_TOLERANCE = 0.25  # seconds of clock slack before padding with silence
-
-    def __init__(self, name, rate, channels, session_dir, chunk_seconds, first_index, run_offset, on_chunk):
-        self.name = name
-        self.rate = rate
-        self.channels = channels
-        self.dir = session_dir / name
-        self.dir.mkdir(parents=True, exist_ok=True)
-        self.chunk_samples = int(chunk_seconds * rate)
-        self.chunk_seconds = chunk_seconds
-        self.index = first_index
-        self._run_first = first_index
-        self.run_offset = run_offset
-        self.on_chunk = on_chunk
-        self.run_start = None  # time.monotonic() when recording began
-        self.total = 0  # samples placed on the timeline this run
-        self.buf = []
-        self.buf_len = 0
-        g = gcd(rate, TARGET_SR)
-        self.up, self.down = TARGET_SR // g, rate // g
-        self.q = queue.Queue()
-        self.thread = threading.Thread(target=self._loop, name=f"writer-{name}", daemon=True)
-
-    # called from the audio callback thread: keep it tiny
-    def push(self, t, data):
-        self.q.put((t, data))
-
-    def start(self, run_start):
-        self.run_start = run_start
-        self.thread.start()
-
-    def stop(self):
-        self.q.put(None)
-        self.thread.join()
-
-    def _loop(self):
-        while True:
-            try:
-                item = self.q.get(timeout=0.2)
-            except queue.Empty:
-                self._pad_to(time.monotonic() - self.GAP_TOLERANCE)
-                continue
-            if item is None:
-                self._flush(final=True)
-                return
-            t, data = item
-            self.feed(t, data)
-
-    def feed(self, t, data):
-        block = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
-        if self.channels > 1:
-            block = block.reshape(-1, self.channels).mean(axis=1)
-        block_start = t - len(block) / self.rate
-        self._pad_to(block_start)
-        self._append(block)
-
-    def _pad_to(self, t):
-        if self.run_start is None:
-            return
-        expected = int((t - self.run_start) * self.rate)
-        missing = expected - self.total
-        if missing > self.GAP_TOLERANCE * self.rate:
-            self._append(np.zeros(missing, dtype=np.float32))
-
-    def _append(self, samples):
-        self.buf.append(samples)
-        self.buf_len += len(samples)
-        self.total += len(samples)
-        while self.buf_len >= self.chunk_samples:
-            self._flush()
-
-    def _flush(self, final=False):
-        if self.buf_len == 0:
-            return
-        allaudio = np.concatenate(self.buf)
-        take = allaudio if final else allaudio[: self.chunk_samples]
-        rest = allaudio[len(take):]
-        self.buf = [rest] if len(rest) else []
-        self.buf_len = len(rest)
-        if final and len(take) < self.rate * 0.5:
-            return  # don't bother saving a sliver
-        self._write_chunk(take)
-
-    def _write_chunk(self, samples):
-        audio16k = resample_poly(samples, self.up, self.down).astype(np.float32)
-        np.clip(audio16k, -1.0, 1.0, out=audio16k)
-        name = f"chunk_{self.index:05d}.flac"
-        final_path = self.dir / name
-        tmp_path = self.dir / (name + ".part")
-        with open(tmp_path, "wb") as f:
-            sf.write(f, audio16k, TARGET_SR, format="FLAC", subtype="PCM_16")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, final_path)
-        start = self.run_offset + (self.index - self._run_first) * self.chunk_seconds
-        entry = {
-            "index": self.index,
-            "file": f"{self.name}/{name}",
-            "start": round(start, 3),
-            "duration": round(len(audio16k) / TARGET_SR, 3),
-        }
-        self.on_chunk(self.name, entry, final_path)
-        self.index += 1
+from common import MANIFEST, ROOT, load_config
+from core.recorder import FlacEncoder, TrackWriter
+from core.session import TRACKS, Manifest
 
 
 # ---------------------------------------------------------------- devices
@@ -253,6 +97,7 @@ def main():
 
     import pyaudiowpatch as pyaudio
 
+    encoder = FlacEncoder()
     cfg = load_config()
     chunk_seconds = cfg["session"]["chunk_seconds"]
 
@@ -298,7 +143,8 @@ def main():
     for track, info in (("mic", mic_info), ("table", loop_info)):
         rate = int(info["defaultSampleRate"])
         channels = max(1, int(info["maxInputChannels"]))
-        w = TrackWriter(track, rate, channels, session_dir, chunk_seconds, first_index, run_offset, on_chunk)
+        w = TrackWriter(track, rate, channels, session_dir, chunk_seconds, first_index, run_offset, on_chunk,
+                        encoder=encoder)
         writers[track] = w
 
         def callback(in_data, frame_count, time_info, status, w=w):

@@ -18,7 +18,7 @@ Still to do: a full real-session test (next week). Record processing time, speak
 ## Goal
 
 A Windows app a non-technical DM can install and use without a terminal, config files or Python knowledge:
-**install → guided setup (with links) → Record → Stop → name the voices once → copy for Claude → paste notes back.**
+**install → guided setup (with links) → Record → Stop → name the voices once → copy for your AI assistant → paste notes back.**
 Everything stays local except the one-time model downloads. Hugging Face/pyannote stays, with a wizard that walks the user through it.
 
 ## Hard-won gotchas (keep these pinned)
@@ -36,7 +36,7 @@ Everything stays local except the one-time model downloads. Hugging Face/pyannot
 11. **Headphones required**, or the other players bleed into the mic track under the DM's name.
 12. **Diarization over-splits** (music, one person → 2–4 "speakers") unless the speaker count is given. The wizard must ask how many players.
 
-## Architecture decisions (proposed; confirm in the first session)
+## Architecture decisions (confirmed by the owner 2026-12-11; #3 and #4)
 
 - **GUI: PySide6 (Qt).** Native-looking, solid threading and audio-meter widgets, and it plays clips with QtMultimedia. LGPL, so fine for a dynamically linked app. The alternative is pywebview + HTML if we want a web look; Tkinter is too limited for the naming screen.
 - **Install: Inno Setup installer + bootstrapper**, not one frozen binary. The installer ships the app code and a pinned standalone Python 3.11 (python-build-standalone). On first run it uses **uv** with a lock file to install dependencies, choosing the torch build after GPU detection. This keeps the installer small (~100 MB), avoids PyInstaller + CUDA pain, and makes updates easy.
@@ -45,6 +45,7 @@ Everything stays local except the one-time model downloads. Hugging Face/pyannot
   - Turing+ → cu126 or cu128, `int8_float16`.
   - No NVIDIA → CPU torch; Whisper `medium` (or `small`) int8 on CPU for the overnight pass, live transcript off by default.
   - Under 4 GB VRAM → smaller final model.
+  - **Owner requirement (2026-12-11):** the app checks both CPU (cores, RAM) and GPU (model, compute capability, VRAM), offers a small set of model options (e.g. fastest / balanced / most accurate, for both the live and the overnight model), and picks one automatically from that capacity. The user can override it in Settings. The exact tiers and thresholds are still tuned from the real-session test (M3).
 - **Token storage: Windows Credential Manager via `keyring`**, never plaintext in config. Show the token as `hf_…last4`, with Remove and Replace options.
 - **Data layout:**
   - `Documents\DnD Transcriber\<Campaign>\` containing `campaign.toml` (players, characters, speaker count, glossary), `campaign_notes.md`, `voiceprints.json`, `sessions\<date>\…`
@@ -76,6 +77,7 @@ Everything stays local except the one-time model downloads. Hugging Face/pyannot
 - Live transcript pane (optional, off on CPU-only machines). The status shows "N chunks behind".
 - **Crash recovery:** write `ended: true` to the manifest on a clean stop. On launch, if the last session lacks it, offer to "Resume last session?"
 - One-line consent reminder on Start ("Let your players know you're recording"), with "don't show again".
+- **Session notes box:** a free-text box, editable during and after the session, where the DM pastes things from the Roll20 text chat (name spellings, item descriptions, handouts). Saved per session; it goes into the AI hand-off.
 
 ### M2: First-run setup wizard (the Hugging Face walkthrough)
 Each step has an explanation, a button that opens the exact page, and a **Check** button with a specific error message:
@@ -96,18 +98,20 @@ Each step has an explanation, a button that opens the exact page, and a **Check*
 
 The wizard can be rerun from Settings, and each step can be done on its own (for example, replacing the token).
 
-### M3: Processing + naming + Claude hand-off
+### M3: Processing + naming + AI hand-off
 - "Process now" button, with an "auto-process when I stop recording" setting. Progress bar per stage (mic, game, speakers). Resumes if interrupted. Optional "shut down PC when done".
 - **Naming screen** (replaces editing `speakers.json`):
   - a card per detected voice with ▶ clip, talk time, and the auto-matched name with confidence
   - name dropdown from campaign players, plus "New…", "Music / noise", and "Same as…" (merge)
   - Save → re-render + update voiceprints, after a confirmation that lists which voiceprints will be saved
 - **Transcript viewer** with search. Clicking a line plays the audio from that point; this is useful for fixing names.
-- **Claude hand-off:**
-  - "Copy for Claude" puts `for_claude.md` on the clipboard and shows a 3-step "paste into your Claude Project" guide.
-  - A "Paste Claude's updated notes here" box saves `campaign_notes.md` and keeps the previous version as a backup.
-  - Editable `claude_prompt.md` per campaign, with a "Reset to default" option.
-  - The optional Claude API mode (user's own key, in keyring) comes after v1.
+- **AI hand-off (assistant-agnostic; owner decision 2026-12-11):** the user picks their chat assistant (Claude, ChatGPT, Gemini, other) once; the app, its files and its wording assume none of them. Claude is the default only because the owner uses it.
+  - "Copy for your AI" puts the hand-off file on the clipboard and shows a short paste guide for the chosen assistant (a generic guide for "other").
+  - The hand-off file includes the session notes (from the box above) as their own section, and the prompt tells the assistant to prefer their spellings over the transcript's.
+  - A "Paste your AI's updated notes here" box saves `campaign_notes.md` and keeps the previous version as a backup.
+  - Editable summary prompt per campaign, with a "Reset to default" option; the default prompt stays plain Markdown that any assistant can follow.
+  - Today's `for_claude.md` / `claude_prompt.md` names and the `For Claude:` CLI line get neutral names (e.g. `for_ai.md`, `summary_prompt.md`) in the M3 hand-off work, with the CLI parity goldens updated in the same slice.
+  - The optional API mode (user's own key, in keyring) comes after v1 and is provider-agnostic.
 - Use the real-session test results to tune:
   - default chunk size
   - word-gap grouping
@@ -118,7 +122,11 @@ The wizard can be rerun from Settings, and each step can be done on its own (for
 - An Inno Setup script that installs per-user (no admin), with Start-menu and desktop shortcuts and a clean uninstall. Uninstall keeps the campaign data unless the user ticks a box.
 - A GitHub Actions release workflow builds the installer and attaches it to a GitHub Release.
 - Code signing: unsigned installers trigger SmartScreen. Document the "More info → Run anyway" step for now, and evaluate Azure Trusted Signing later.
-- In-app "check for updates" (GitHub Releases API), notify only.
+- **Update button (owner requirement 2026-12-11):** "Check for updates" asks the public repo's GitHub Releases API for the latest release. If it is newer, it shows the version and release notes with an "Update now" option.
+  - Update now downloads that release's installer, checks it against a SHA-256 published with the release, and runs it once the app has closed. Campaign data is never touched.
+  - Disabled while recording or processing.
+  - The check runs only when the user clicks (an optional "check at startup" setting, off by default). It is an anonymous request that sends nothing about the user, which keeps the no-telemetry rule.
+  - Plain-language errors for no internet, GitHub unreachable, and a checksum mismatch (do not install).
 
 ### M5: Beta with another DM
 - Hand the installer to one non-technical DM and watch them install it, with no help beyond the wizard.
@@ -126,14 +134,14 @@ The wizard can be rerun from Settings, and each step can be done on its own (for
 - Add a "Copy diagnostics" button: versions, GPU, the last error, and no transcripts or audio.
 
 ## Privacy and safety
-- Everything is processed locally. Only model downloads touch the network, plus Claude if the user chooses to paste or upload.
+- Everything is processed locally. Only model downloads touch the network, plus the user's chosen AI assistant if they choose to paste or upload.
 - Voiceprints are biometric-ish data: keep them per campaign, local only, with a "Delete voiceprints" button and an option to delete a single player's voiceprint.
 - Keep the consent reminder and a short README section on telling players.
 - Don't log transcript text to diagnostics.
 
 ## Open questions for Anthony
-1. **GUI:** PySide6 (native look), or pywebview + HTML (web look, easier styling)?
-2. **Live transcript:** core feature, or optional and off by default?
+1. ~~**GUI**~~ Decided: PySide6 (#4).
+2. **Live transcript:** core feature, or optional? Open (#5). Working default: optional, off by default on CPU-only machines, until the real-session test (#1) gives live-backlog numbers.
 3. **Name/branding** for the repo and installer?
 4. **Repo:** public open source now, or private until beta?
 5. **Discord support** later? Per-user tracks would make speaker ID trivial for groups that use it.
