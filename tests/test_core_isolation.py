@@ -13,7 +13,8 @@ MODULES = ["session", "recorder", "timeline", "safe_globals", "config", "fileio"
            "memory_ingest", "voices", "memory_voice", "memory_select", "memory_search", "legacy_name",
            "session_storage", "share_bundle", "importer", "update_check", "update_install", "memory_graph",
            "memory_map", "run_history", "ai_chunks", "ai_prompt", "ai_engine", "ai_pass", "memory_paths",
-           "memory_audit", "memory_audit_files", "ai_runner"]
+           "memory_audit", "memory_audit_files", "ai_runner",
+           "setup_job", "setup_window"]
 APP_MODULES = ["paths", "messages", "viewmodel", "wizard_state", "wizard_jobs", "wizard_render",
                "wizard_vm", "wizard_audio", "wizard_campaign", "setup_menu", "process_job",
                "process_runner", "process_vm", "naming_files", "naming_characters", "naming_vm", "viewer_vm", "handoff_vm",

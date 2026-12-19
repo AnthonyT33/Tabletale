@@ -73,13 +73,16 @@ def test_assets_folder_holds_only_declared_fonts_licences_and_png_images_within_
 def test_assets_are_published_and_not_swallowed_by_either_gitignore(theme):
     files = [p.relative_to(REPO_ROOT).as_posix() for p in asset_files(theme)]
     assert files
+    private_paths = REPO_ROOT / "publish" / "private-paths.txt"
+    excludes = REPO_ROOT / "publish" / "public.gitignore"
+    if not (private_paths.is_file() and excludes.is_file()):
+        pytest.skip("publish/ files are not part of this checkout")
     private = [line.strip().rstrip("/") for line in
-               (REPO_ROOT / "publish" / "private-paths.txt").read_text(encoding="utf-8").splitlines()
+               private_paths.read_text(encoding="utf-8").splitlines()
                if line.strip() and not line.startswith("#")]
     for rel in files:
         for line in private:
             assert rel != line and not rel.startswith(line + "/"), f"{rel} is under private path {line}"
-    excludes = REPO_ROOT / "publish" / "public.gitignore"
     result = subprocess.run(["git", "-c", f"core.excludesFile={excludes}", "check-ignore", "--no-index", *files],
                             cwd=REPO_ROOT, capture_output=True, text=True, encoding="utf-8")
     assert result.returncode == 1, f"ignored: {result.stdout}"

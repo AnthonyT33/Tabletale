@@ -34,6 +34,20 @@ class Layout:
     marker: Path
     lock: Path
     uv_cache: Path
+    setup_log: Path
+    icon: Path
+
+
+@dataclass(frozen=True)
+class SetupStep:
+    key: str
+    argv: list
+    cwd: str
+    env: dict
+
+
+class SetupWindowUnavailable(Exception):
+    """The setup window cannot be shown (no Tk or no display); the console setup takes over."""
 
 
 def layout(app_dir=None):
@@ -50,6 +64,8 @@ def layout(app_dir=None):
         marker=venv / MARKER_NAME,
         lock=app_dir / "uv.lock",
         uv_cache=app_dir / ".uv-cache",
+        setup_log=app_dir / "setup-log.txt",
+        icon=app_dir / "app" / "assets" / "icon" / "tabletale.ico",
     )
 
 
@@ -68,22 +84,37 @@ def is_ready(lay):
         return False
 
 
+def setup_steps(lay, environ=os.environ):
+    """The three setup commands in order: create the venv, install uv, install the locked packages."""
+    env = dict(environ, UV_PROJECT_ENVIRONMENT=str(lay.venv), UV_CACHE_DIR=str(lay.uv_cache))
+    venv_python = str(lay.venv_python)
+    cwd = str(lay.app_dir)
+    return (
+        SetupStep("prepare", [str(lay.base_python), "-m", "venv", str(lay.venv)], cwd, env),
+        SetupStep("tool", [venv_python, "-m", "pip", "install", "--disable-pip-version-check",
+                           "--no-cache-dir", "uv==" + UV_VERSION], cwd, env),
+        SetupStep("packages", [venv_python, "-m", "uv", *INSTALL_ARGS], cwd, env),
+    )
+
+
+def setup_mode(lay):
+    """Which wording the setup window uses: refresh when a virtual environment already exists, else first."""
+    return "refresh" if lay.venv_pythonw.is_file() else "first"
+
+
+def finish_setup(lay):
+    """Record that the environment matches the lock that ships with this app."""
+    atomic_write_text(lay.marker, _lock_digest(lay))
+
+
 def run_setup(lay, run, out, wait_for_enter, environ=os.environ):
     """Create the virtual environment, install uv and the locked packages, then write the readiness marker."""
     out(INTRO)
-    env = dict(environ, UV_PROJECT_ENVIRONMENT=str(lay.venv), UV_CACHE_DIR=str(lay.uv_cache))
-    venv_python = str(lay.venv_python)
-    steps = [
-        [str(lay.base_python), "-m", "venv", str(lay.venv)],
-        [venv_python, "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir",
-         "uv==" + UV_VERSION],
-        [venv_python, "-m", "uv", *INSTALL_ARGS],
-    ]
     try:
-        for argv in steps:
-            if run(argv, str(lay.app_dir), env) != 0:
+        for step in setup_steps(lay, environ):
+            if run(step.argv, step.cwd, step.env) != 0:
                 return _setup_failed(out, wait_for_enter)
-        atomic_write_text(lay.marker, _lock_digest(lay))
+        finish_setup(lay)
     except OSError:
         return _setup_failed(out, wait_for_enter)
     out(DONE)
@@ -96,13 +127,16 @@ def _setup_failed(out, wait_for_enter):
     return 1
 
 
-def run_launcher(lay, start, run_child):
-    """Start the app, first running setup in its own console when the environment is not ready."""
+def run_launcher(lay, start, run_child, show_setup):
+    """Start the app, first running setup in a window (or a console if no window is possible) when not ready."""
     app_argv = [str(lay.venv_pythonw), "-m", "app"]
     try:
         if not is_ready(lay):
-            code = run_child([str(lay.base_python), "-m", "core.bootstrap", SETUP_FLAG],
-                             str(lay.app_dir), CREATE_NEW_CONSOLE)
+            try:
+                code = show_setup(lay, setup_mode(lay))
+            except SetupWindowUnavailable:
+                code = run_child([str(lay.base_python), "-m", "core.bootstrap", SETUP_FLAG],
+                                 str(lay.app_dir), CREATE_NEW_CONSOLE)
             if code != 0 or not is_ready(lay):
                 return 1
         start(app_argv, str(lay.app_dir))
@@ -113,6 +147,11 @@ def run_launcher(lay, start, run_child):
 
 def _start(argv, cwd):
     subprocess.Popen(argv, cwd=cwd)
+
+
+def _show_setup(lay, mode):
+    from core.setup_window import open_setup_window
+    return open_setup_window(lay, mode)
 
 
 def _run_child(argv, cwd, creationflags):
@@ -132,7 +171,7 @@ def _wait_for_enter():
 
 def main(argv):
     if argv == []:
-        return run_launcher(layout(), _start, _run_child)
+        return run_launcher(layout(), _start, _run_child, _show_setup)
     if argv == [SETUP_FLAG]:
         return run_setup(layout(), _run, print, _wait_for_enter)
     return 2

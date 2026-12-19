@@ -22,6 +22,14 @@ SENTINEL = r"C:\Users\SENTINEL"
     pytest.param((2, "TCP CONNECT ERROR"), "install_offline", id="markers-match-case-insensitively"),
     pytest.param((2, "error sending request ... (os error 112)"), "install_disk",
                  id="disk-wins-over-offline"),
+    pytest.param((1, "WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, "
+                     "status=None)) after connection broken by 'NewConnectionError(<pip._vendor."
+                     "urllib3.connection.HTTPSConnection object at 0x000001>: Failed to establish "
+                     "a new connection: [Errno 11001] getaddrinfo failed)': /simple/uv/"),
+                 "install_offline", id="pip-retry-warning-offline"),
+    pytest.param((1, "getaddrinfo failed"), "install_offline", id="getaddrinfo-alone-is-offline"),
+    pytest.param((1, "ERROR: No matching distribution found for uv==0.11.32"), "install_failed",
+                 id="no-matching-distribution-is-not-offline"),
     pytest.param((1, "No module named uv"), "install_failed", id="unknown-failure"),
     pytest.param((2, ""), "install_failed", id="nonzero-code-with-no-output"),
     pytest.param(OSError("cannot start"), "install_failed", id="installer-raises"),

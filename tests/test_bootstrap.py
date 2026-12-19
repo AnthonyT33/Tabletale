@@ -95,6 +95,24 @@ class Spy:
         return self.returncode
 
 
+class ShowSetup:
+    """Stands in for the launcher's setup-window seam: records (layout, mode) and returns an exit code."""
+
+    def __init__(self, returncode=0, error=None, effect=None):
+        self.returncode = returncode
+        self.error = error
+        self.effect = effect
+        self.calls = []
+
+    def __call__(self, lay, mode):
+        self.calls.append((lay, mode))
+        if self.error:
+            raise self.error
+        if self.effect:
+            self.effect()
+        return self.returncode
+
+
 class Counter:
     def __init__(self):
         self.n = 0
@@ -158,6 +176,50 @@ def test_setup_runs_venv_then_pip_uv_then_locked_sync_with_uv_pin_from_pyproject
     assert environ == snapshot
 
 
+def expected_steps(tmp_path, environ):
+    from core.install import INSTALL_ARGS
+    uv = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8")
+                       )["tool"]["uv"]["required-version"].removeprefix(">=")
+    venv_python = win(tmp_path, ".venv", "Scripts", "python.exe")
+    env = {**environ, "UV_PROJECT_ENVIRONMENT": win(tmp_path, ".venv"),
+           "UV_CACHE_DIR": win(tmp_path, ".uv-cache")}
+    argvs = [
+        [win(tmp_path, "python", "python.exe"), "-m", "venv", win(tmp_path, ".venv")],
+        [venv_python, "-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir",
+         "uv==" + uv],
+        [venv_python, "-m", "uv", *INSTALL_ARGS],
+    ]
+    return [(argv, str(tmp_path), env) for argv in argvs]
+
+
+def test_setup_steps_are_the_three_keyed_commands_and_run_setup_runs_exactly_them(tmp_path):
+    bs = boot()
+    put_files(tmp_path, pythonw=False)
+    environ = {"PATH": "p", "KEEP": "me"}
+    snapshot = dict(environ)
+
+    steps = bs.setup_steps(bs.layout(tmp_path), environ)
+
+    assert [s.key for s in steps] == ["prepare", "tool", "packages"]
+    assert [(strs(s.argv), str(s.cwd), s.env) for s in steps] == expected_steps(tmp_path, snapshot)
+    assert environ == snapshot
+    runner = Runner(tmp_path)
+    run_setup(tmp_path, runner, environ)
+    assert runner.calls == [(strs(s.argv), str(s.cwd), dict(s.env)) for s in steps]
+
+
+@pytest.mark.parametrize("files, marker, mode", [
+    pytest.param(dict(pythonw=False), None, "first", id="no_venv_pythonw"),
+    pytest.param(dict(pythonw=True), "stale", "refresh", id="venv_pythonw_with_a_stale_marker"),
+    pytest.param(dict(pythonw=True), None, "refresh", id="venv_pythonw_with_no_marker_after_an_interrupted_install"),
+])
+def test_setup_mode_is_refresh_only_when_the_venv_already_has_pythonw(tmp_path, files, marker, mode):
+    bs = boot()
+    put_files(tmp_path, marker=marker, **files)
+
+    assert bs.setup_mode(bs.layout(tmp_path)) == mode
+
+
 def test_setup_writes_the_lock_digest_marker_only_after_the_sync_and_never_waits_for_enter(
         tmp_path):
     bs = boot()
@@ -204,21 +266,46 @@ def app_start(tmp_path):
     pytest.param(None, 0, id="starts"),
     pytest.param(OSError("cannot start"), 1, id="spawn_error_does_not_escape"),
 ])
-def test_a_ready_install_starts_the_app_with_pythonw_in_the_app_folder_and_no_setup(
+def test_a_ready_install_starts_the_app_with_pythonw_in_the_app_folder_and_shows_no_setup(
         tmp_path, start_error, expected_code):
     bs = boot()
     make_ready(tmp_path)
-    start, run_child = Spy(error=start_error), Spy()
+    start, run_child, show_setup = Spy(error=start_error), Spy(), ShowSetup()
 
-    code = bs.run_launcher(bs.layout(tmp_path), start, run_child)
+    code = bs.run_launcher(bs.layout(tmp_path), start, run_child, show_setup)
 
     assert start.calls == [app_start(tmp_path)]
     assert run_child.calls == []
+    assert show_setup.calls == []
     assert code == expected_code
 
 
 def becomes_ready(tmp_path):
     return lambda: put_files(tmp_path, lock=False, marker=DIGEST)
+
+
+@pytest.mark.parametrize("child, starts_app, venv_pythonw, mode", [
+    pytest.param(dict(effect="ready"), True, False, "first", id="a_setup_makes_it_ready"),
+    pytest.param(dict(returncode=1), False, False, "first", id="b_setup_exits_nonzero"),
+    pytest.param(dict(returncode=0), False, False, "first", id="c_setup_exits_zero_but_still_not_ready"),
+    pytest.param(dict(error=OSError("no window")), False, False, "first", id="d_setup_raises_oserror"),
+    pytest.param(dict(returncode=1), False, True, "refresh", id="e_venv_pythonw_present_means_refresh"),
+])
+def test_launch_shows_the_setup_window_and_starts_the_app_only_if_it_exits_zero_and_is_then_ready(
+        tmp_path, child, starts_app, venv_pythonw, mode):
+    bs = boot()
+    put_files(tmp_path, pythonw=venv_pythonw, marker="stale" if venv_pythonw else None)
+    if child.get("effect") == "ready":
+        child = dict(effect=becomes_ready(tmp_path))
+    start, run_child, show_setup = Spy(), Spy(), ShowSetup(**child)
+    lay = bs.layout(tmp_path)
+
+    code = bs.run_launcher(lay, start, run_child, show_setup)
+
+    assert show_setup.calls == [(lay, mode)]
+    assert run_child.calls == []
+    assert start.calls == ([app_start(tmp_path)] if starts_app else [])
+    assert code == (0 if starts_app else 1)
 
 
 @pytest.mark.parametrize("child, starts_app", [
@@ -227,16 +314,18 @@ def becomes_ready(tmp_path):
     pytest.param(dict(returncode=0), False, id="c_setup_exits_zero_but_still_not_ready"),
     pytest.param(dict(error=OSError("no console")), False, id="d_setup_cannot_be_spawned"),
 ])
-def test_launch_runs_setup_in_a_new_console_and_starts_the_app_only_if_it_is_then_ready(
+def test_when_the_window_is_unavailable_setup_falls_back_to_a_new_console_with_the_same_outcomes(
         tmp_path, child, starts_app):
     bs = boot()
     put_files(tmp_path, pythonw=False)
     if child.get("effect") == "ready":
         child = dict(effect=becomes_ready(tmp_path))
     start, run_child = Spy(), Spy(**child)
+    show_setup = ShowSetup(error=bs.SetupWindowUnavailable("no display"))
 
-    code = bs.run_launcher(bs.layout(tmp_path), start, run_child)
+    code = bs.run_launcher(bs.layout(tmp_path), start, run_child, show_setup)
 
+    assert len(show_setup.calls) == 1
     assert run_child.calls == [([win(tmp_path, "python", "python.exe"), "-m", "core.bootstrap",
                                  "--setup"], str(tmp_path), CREATE_NEW_CONSOLE)]
     assert start.calls == ([app_start(tmp_path)] if starts_app else [])
@@ -259,6 +348,19 @@ def test_bootstrap_imports_without_numpy_the_app_package_or_the_audio_and_ml_sta
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "imported"
+
+
+def test_importing_bootstrap_never_loads_tkinter_or_the_setup_window():
+    code = ("import sys\n"
+            "sys.modules['tkinter'] = None\n"
+            "import core.bootstrap\n"
+            "from core.bootstrap import SetupWindowUnavailable\n"
+            "print('core.setup_window' in sys.modules)\n")
+
+    result = run(code)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "False"
 
 
 def test_console_messages_are_plain_ascii_neutral_and_carry_their_next_step():

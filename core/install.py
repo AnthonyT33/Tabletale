@@ -9,7 +9,8 @@ INSTALL_ARGS = ("sync", "--locked", "--inexact", "--no-dev", "--no-python-downlo
 DISK_MARKERS = ("os error 112", "os error 28", "no space left on device",
                 "not enough space on the disk")
 OFFLINE_MARKERS = ("error sending request", "dns error", "failed to lookup address",
-                   "tcp connect error", "connection refused", "network is unreachable")
+                   "tcp connect error", "connection refused", "network is unreachable",
+                   "getaddrinfo failed", "failed to establish a new connection")
 CREATE_NO_WINDOW = 0x08000000
 
 

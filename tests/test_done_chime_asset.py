@@ -61,6 +61,8 @@ GITIGNORES = {"private-gitignore": REPO / ".gitignore", "public-gitignore": REPO
 def is_ignored(request, tmp_path):
     import shutil
     import subprocess
+    if not GITIGNORES[request.param].is_file():
+        pytest.skip("publish/ files are not part of this checkout")
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     shutil.copy(GITIGNORES[request.param], tmp_path / ".gitignore")
 
