@@ -1,5 +1,5 @@
 
-Done: <SESSION>/transcript.md (13 lines)
-For Claude: <SESSION>/for_claude.md
+Done: <SESSION>/transcript.md (11 lines)
+For AI: <SESSION>/for_ai.md
 2 speaker(s) still unnamed. Listen to the clips in <SESSION>/speakers,
 put names in speakers.json, then run:  python process.py "<SESSION>" --relabel

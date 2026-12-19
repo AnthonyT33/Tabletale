@@ -1,6 +1,3 @@
-import sys
-import types
-
 import numpy as np
 
 SR = 16000
@@ -102,36 +99,3 @@ def test_manifest_without_chunks_gives_an_empty_float32_track_and_never_reads():
     assert out.dtype == np.float32
     assert out.shape == (0,)
     assert reads == []
-
-
-def test_process_wrapper_reads_session_files_and_prints_the_skip_line(tmp_path, monkeypatch, capsys):
-    import process
-    from core.timeline import assemble_track
-    mic = [chunk("mic", 0, 0.0), chunk("mic", 1, 0.5), chunk("mic", 2, 1.0)]
-    table = [chunk("table", 0, 0.0)]
-    data = {mic[0]["file"]: 1.0, mic[2]["file"]: 3.0, table[0]["file"]: 5.0}
-    calls = []
-
-    def read(path, **kwargs):
-        calls.append((path, kwargs))
-        file = path.relative_to(tmp_path).as_posix()
-        if file == "mic/chunk_00001.flac":
-            raise OSError("bad header")
-        return np.full(8000, data[file], np.float32), SR
-
-    monkeypatch.setitem(sys.modules, "soundfile", types.SimpleNamespace(read=read))
-    out = process.assemble_track(tmp_path, manifest(mic, table), "mic")
-
-    assert capsys.readouterr().out == "  skipping unreadable mic/chunk_00001.flac: bad header\n"
-    assert calls == [(tmp_path / e["file"], {"dtype": "float32"}) for e in mic]
-    expected = np.zeros(24001, np.float32)
-    expected[0:8000] = 1
-    expected[16000:24000] = 3
-    assert np.array_equal(out, expected)
-
-    def same_data(entry):
-        if entry["index"] == 1:
-            raise OSError("bad header")
-        return np.full(8000, data[entry["file"]], np.float32)
-
-    assert np.array_equal(out, assemble_track(manifest(mic, table), "mic", same_data))

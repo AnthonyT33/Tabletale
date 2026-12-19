@@ -1,4 +1,4 @@
-# D&D Session Transcriber settings
+# Tabletale settings
 
 [session]
 output_dir = "sessions"     # session folders are created here
@@ -10,7 +10,7 @@ table_label = "Table"       # label for everyone else in the live (rough) transc
 # Leave blank to use the Windows default devices.
 # Run `python record.py --list-devices` to see names; any part of a name works.
 mic_device = ""
-speaker_device = ""         # the output Chrome plays Roll20 through (headphones, speakers...)
+speaker_device = ""         # the output your voice chat plays through (headphones, speakers...)
 
 [live]
 # Rough transcript written during the game. Keep the model small so the GTX 1060 keeps up.
@@ -28,7 +28,7 @@ compute_type = "int8"       # int8 is the right choice for a GTX 1060 (no fast f
 language = "en"
 beam_size = 5
 
-# How many people are on the Roll20 voice call besides you. 0 = let it guess.
+# How many people are on the voice call besides you. 0 = let it guess.
 # Setting this correctly is the single biggest help for speaker accuracy.
 num_table_speakers = 0
 
@@ -39,10 +39,11 @@ hf_token = ""
 match_threshold = 0.55
 
 # Names and words Whisper should spell correctly. Put character names, places and NPCs here.
-initial_prompt = "A Dungeons & Dragons game on Roll20. Dungeon Master, initiative, saving throw, d20, hit points, armor class."
+# Keep the opening sentence first and add your names after it; names added that way are used for the whole recording.
+initial_prompt = "A tabletop role-playing game on Roll20. Dungeon Master, initiative, saving throw, d20, hit points, armor class."
 
 [party]
-# Who plays whom. Used when handing the session to Claude for a summary.
+# Who plays whom. Used when handing the session to your AI assistant for a summary.
 # Names on the left should match the names you give speakers (and my_name above).
 # "Anthony" = "Dungeon Master"
 # "Dave" = "Thorin Ironfoot, dwarf fighter"

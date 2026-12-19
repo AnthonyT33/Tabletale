@@ -6,9 +6,7 @@ Speakers: Quinn, Dave, Speaker 1, Speaker 2
 [00:00:01] **Unknown:** Hey
 [00:00:06] **Speaker 1:** Okay everyone.
 [00:00:36] **Quinn:** Dave, what do you do?
-[00:00:41] **Dave:** I draw my
-[00:00:43] **Speaker 1:** cough
-[00:00:44] **Dave:** axe,
+[00:00:41] **Dave:** I draw my cough axe,
 [00:01:05] **Dave:** and charge!
 [00:01:06] **Quinn:** Roll for initiative – quickly.
 [00:01:31] **Speaker 2:** Wait, what's that noise? Zoë's

@@ -25,6 +25,7 @@ hf_token = ""
 """
 PROMPT = "You are the scribe – summarise the session.\n\nBe brief.\n\n"
 NOTES = "  The party reached Zo\u00eb's bridge.\n"
+SESSION_NOTES = "Thorin's axe is Grudgebearer.\nNPC: Zo\u00eb\n"
 
 LABELS = ["SPEAKER_00", "SPEAKER_01", "SPEAKER_02"]
 CENTROIDS = np.array([[3, 4, 0], [1, 2, 2], [0, 3, 4]], np.float32)
@@ -84,7 +85,7 @@ def make_app(app_dir, stubs=DEFAULT_STUBS):
         (app_dir / f"{module}.py").write_text(
             f"raise ImportError('{module} is not available in this test')\n", encoding="utf-8")
     (app_dir / "config.toml").write_text(CONFIG, encoding="utf-8")
-    (app_dir / "claude_prompt.md").write_text(PROMPT, encoding="utf-8")
+    (app_dir / "summary_prompt.md").write_text(PROMPT, encoding="utf-8")
     (app_dir / "campaign_notes.md").write_text(NOTES, encoding="utf-8")
     return app_dir
 
@@ -138,11 +139,12 @@ def test_relabel_run_reproduces_recorded_outputs_and_updates_voiceprints(tmp_pat
     app = make_app(tmp_path / "app")
     session = make_session(app)
     _write_json(session / "speakers.json", CHOSEN_SPEAKERS)
+    (session / "session_notes.md").write_text(SESSION_NOTES, encoding="utf-8")
     result = run_process(app, str(session), "--relabel")
     assert_outputs_match(GOLDEN / "relabel", session, app, result, [
         ("transcript.md", session / "transcript.md"),
         ("transcript.json", session / "transcript.json"),
-        ("for_claude.md", session / "for_claude.md"),
+        ("for_ai.md", session / "for_ai.md"),
         ("speakers.json", session / "speakers.json"),
         ("voiceprints.golden.json", app / "voiceprints.json"),
     ])
@@ -156,7 +158,7 @@ def test_cached_plain_run_auto_names_with_default_threshold_and_leaves_voiceprin
     assert_outputs_match(GOLDEN / "cached", session, app, result, [
         ("transcript.md", session / "transcript.md"),
         ("transcript.json", session / "transcript.json"),
-        ("for_claude.md", session / "for_claude.md"),
+        ("for_ai.md", session / "for_ai.md"),
         ("speakers.json", session / "speakers.json"),
     ])
     assert (app / "voiceprints.json").read_bytes() == seed_bytes

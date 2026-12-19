@@ -1,4 +1,4 @@
-# D&D Session Transcriber: Plan for v1 (shareable Windows app)
+# Tabletale: Plan for v1 (shareable Windows app)
 
 ## Where things stand
 
@@ -8,9 +8,9 @@ A working set of Python scripts, tested end to end on Windows 10 + GTX 1060 + Ro
 |---|---|
 | `record.py` | Records mic + system audio (WASAPI loopback via PyAudioWPatch) as two tracks, 60 s 16 kHz FLAC chunks, fsync'd, atomic renames, wall-clock silence padding, `--resume` after crashes |
 | `live.py` | Rough live transcript (faster-whisper `small`, int8) appended + fsync'd per chunk |
-| `process.py` | Overnight pass: faster-whisper `large-v3-turbo` int8 → pyannote 3.3.2 diarization on the game track → word-level speaker assignment → voiceprint matching → `transcript.md/json`, speaker clips, `speakers.json`, `for_claude.md`. Each step is cached in `work/`, so it resumes after an interruption |
+| `process.py` | Overnight pass: faster-whisper `large-v3-turbo` int8 → pyannote 3.3.2 diarization on the game track → word-level speaker assignment → voiceprint matching → `transcript.md/json`, speaker clips, `speakers.json`, `for_ai.md`. Each step is cached in `work/`, so it resumes after an interruption |
 | `common.py` | Config, atomic writes, HF env setup, Whisper loader |
-| `claude_prompt.md` | Summary instructions (recap, events, characters, places/loot, quests, quotes, updated campaign notes) |
+| `summary_prompt.md` | Summary instructions (recap, events, characters, places/loot, quests, quotes, updated campaign notes) |
 | `config.toml`, `setup.bat`, `record.bat`, `process_latest.bat`, `README.md` | Current config, install script, launchers, docs |
 
 Still to do: a full real-session test (next week). Record processing time, speaker accuracy, live-transcript backlog, and RAM use for a 3–4 h session, and feed the results into milestone 3.
@@ -25,7 +25,7 @@ Everything stays local except the one-time model downloads. Hugging Face/pyannot
 
 1. **PyTorch must be the cu126 build** for GTX 10-series (Pascal, sm_61). The cu128+ builds dropped Pascal. Newer cards can use newer builds. Tested: `torch==2.7.1` / `torchaudio==2.7.1` cu126.
 2. **`huggingface_hub<1.0`.** 1.x removed `use_auth_token`, which pyannote 3.3.2 passes internally.
-3. **PyTorch ≥ 2.6 `weights_only` loading.** pyannote checkpoints need `TorchVersion`, `pyannote.audio.core.task.{Specifications, Problem, Resolution}` allowlisted via `torch.serialization.add_safe_globals`. Implemented in `process._load_pipeline` (allowlists only `torch.*` / `pyannote.*`, retries on further unsupported globals). **Never** fall back to `weights_only=False`.
+3. **PyTorch ≥ 2.6 `weights_only` loading.** pyannote checkpoints need `TorchVersion`, `pyannote.audio.core.task.{Specifications, Problem, Resolution}` allowlisted via `torch.serialization.add_safe_globals`. Implemented in `core/engines.py` (`load_pipeline`) (allowlists only `torch.*` / `pyannote.*`, retries on further unsupported globals). **Never** fall back to `weights_only=False`.
 4. **`numpy<2`** for pyannote 3.3.x.
 5. **Python 3.11 or 3.12 only.** numpy 1.26 has no 3.13 wheels.
 6. **Hugging Face gating:** the user must accept terms on BOTH `pyannote/speaker-diarization-3.1` and `pyannote/segmentation-3.0` (the second is the one people miss). The form asks for company/website; "Personal" / "N/A" is fine. A **Read** token is needed: fine-grained tokens fail on gated repos unless the gated-repo option is ticked.
@@ -48,7 +48,7 @@ Everything stays local except the one-time model downloads. Hugging Face/pyannot
   - **Owner requirement (2026-12-11):** the app checks both CPU (cores, RAM) and GPU (model, compute capability, VRAM), offers a small set of model options (e.g. fastest / balanced / most accurate, for both the live and the overnight model), and picks one automatically from that capacity. The user can override it in Settings. The exact tiers and thresholds are still tuned from the real-session test (M3).
 - **Token storage: Windows Credential Manager via `keyring`**, never plaintext in config. Show the token as `hf_…last4`, with Remove and Replace options.
 - **Data layout:**
-  - `Documents\DnD Transcriber\<Campaign>\` containing `campaign.toml` (players, characters, speaker count, glossary), `campaign_notes.md`, `voiceprints.json`, `sessions\<date>\…`
+  - `Documents\Tabletale\<Campaign>\` containing `campaign.toml` (players, characters, speaker count, glossary), `campaign_notes.md`, `voiceprints.json`, `sessions\<date>\…`
   - Voiceprints, glossary and notes are **per campaign** (DMs run several).
   - App settings (devices, model choice) go in `%APPDATA%`.
 - **Keep the pipeline code UI-free.** Refactor `record.py` / `process.py` into a `core/` package with callbacks for progress and levels. The GUI and a CLI both call it. Run processing in a subprocess so a CUDA crash can't take the UI down.
@@ -66,7 +66,7 @@ Everything stays local except the one-time model downloads. Hugging Face/pyannot
   - `group_words`
   - `match_voiceprints` (greedy unique assignment, threshold)
   - render / relabel / `"-"` speaker dropping
-  - `for_claude.md` assembly
+  - `for_ai.md` assembly
   - `_load_pipeline` allowlist regex
 - GitHub Actions: lint, tests, and on tags, build the installer.
 
@@ -76,7 +76,7 @@ Everything stays local except the one-time model downloads. Hugging Face/pyannot
 - **Silence alarm:** a non-blocking banner plus a sound if a track is flat for 5 minutes while the other is active.
 - Live transcript pane (optional, off on CPU-only machines). The status shows "N chunks behind".
 - **Crash recovery:** write `ended: true` to the manifest on a clean stop. On launch, if the last session lacks it, offer to "Resume last session?"
-- One-line consent reminder on Start ("Let your players know you're recording"), with "don't show again".
+- ~~One-line consent reminder on Start~~ Removed (owner decision 2026-12-15): Start records at once; telling players is the DM's job.
 - **Session notes box:** a free-text box, editable during and after the session, where the DM pastes things from the Roll20 text chat (name spellings, item descriptions, handouts). Saved per session; it goes into the AI hand-off.
 
 ### M2: First-run setup wizard (the Hugging Face walkthrough)
@@ -107,10 +107,10 @@ The wizard can be rerun from Settings, and each step can be done on its own (for
 - **Transcript viewer** with search. Clicking a line plays the audio from that point; this is useful for fixing names.
 - **AI hand-off (assistant-agnostic; owner decision 2026-12-11):** the user picks their chat assistant (Claude, ChatGPT, Gemini, other) once; the app, its files and its wording assume none of them. Claude is the default only because the owner uses it.
   - "Copy for your AI" puts the hand-off file on the clipboard and shows a short paste guide for the chosen assistant (a generic guide for "other").
-  - The hand-off file includes the session notes (from the box above) as their own section, and the prompt tells the assistant to prefer their spellings over the transcript's.
+  - The hand-off file includes the session notes (from the box above) as their own section, and the prompt tells the assistant to prefer their spellings over the transcript's. Done in the core (the notes box itself comes with the app screen).
   - A "Paste your AI's updated notes here" box saves `campaign_notes.md` and keeps the previous version as a backup.
   - Editable summary prompt per campaign, with a "Reset to default" option; the default prompt stays plain Markdown that any assistant can follow.
-  - Today's `for_claude.md` / `claude_prompt.md` names and the `For Claude:` CLI line get neutral names (e.g. `for_ai.md`, `summary_prompt.md`) in the M3 hand-off work, with the CLI parity goldens updated in the same slice.
+  - Done: the hand-off is `for_ai.md`, the default prompt is `summary_prompt.md` and the CLI line is `For AI:`; the CLI parity goldens changed in the same slice.
   - The optional API mode (user's own key, in keyring) comes after v1 and is provider-agnostic.
 - Use the real-session test results to tune:
   - default chunk size
@@ -125,7 +125,8 @@ The wizard can be rerun from Settings, and each step can be done on its own (for
 - **Update button (owner requirement 2026-12-11):** "Check for updates" asks the public repo's GitHub Releases API for the latest release. If it is newer, it shows the version and release notes with an "Update now" option.
   - Update now downloads that release's installer, checks it against a SHA-256 published with the release, and runs it once the app has closed. Campaign data is never touched.
   - Disabled while recording or processing.
-  - The check runs only when the user clicks (an optional "check at startup" setting, off by default). It is an anonymous request that sends nothing about the user, which keeps the no-telemetry rule.
+  - **Built:** the app checks at startup, in the background, with one anonymous request that sends nothing about the user (owner decision 2026-12-18: on, replacing "off by default"). A newer release opens a prompt with its notes and Update, Remind me later and Don't remind me again for this release. Update downloads and verifies the installer, runs it silently, closes the app and reopens it; a one-time popup then shows the notes. A failed check shows nothing. The prompt opens only when the app is idle.
+  - **Still waits:** the manual "Check for updates" menu entry, and a switch to turn the startup check off.
   - Plain-language errors for no internet, GitHub unreachable, and a checksum mismatch (do not install).
 
 ### M5: Beta with another DM
@@ -135,8 +136,8 @@ The wizard can be rerun from Settings, and each step can be done on its own (for
 
 ## Privacy and safety
 - Everything is processed locally. Only model downloads touch the network, plus the user's chosen AI assistant if they choose to paste or upload.
-- Voiceprints are biometric-ish data: keep them per campaign, local only, with a "Delete voiceprints" button and an option to delete a single player's voiceprint.
-- Keep the consent reminder and a short README section on telling players.
+- Voiceprints hold only a public player name (owner decision 2026-12-16): keep them per campaign and local. Privacy is not a driver; the DM shares session files with the players. A "Delete voiceprints" button (all, or one player) is optional housekeeping, post-mvp. What matters is storage size and easy management and sharing of sessions.
+- Telling players they are being recorded is the DM's responsibility; the app does not prompt for it or enforce it (owner decision 2026-12-15). The README keeps a one-line tip.
 - Don't log transcript text to diagnostics.
 
 ## Open questions for Anthony

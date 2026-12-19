@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from common import MANIFEST, ROOT, load_config
+from core import devices
 from core.recorder import FlacEncoder, TrackWriter
 from core.session import TRACKS, Manifest
 
@@ -22,42 +23,11 @@ from core.session import TRACKS, Manifest
 # ---------------------------------------------------------------- devices
 
 def find_devices(p, pyaudio, cfg):
-    wasapi = p.get_host_api_info_by_type(pyaudio.paWASAPI)
-
-    def all_devices():
-        return [p.get_device_info_by_index(i) for i in range(p.get_device_count())]
-
-    devs = [d for d in all_devices() if d["hostApi"] == wasapi["index"]]
-
-    want_mic = cfg["audio"].get("mic_device", "").lower()
-    if want_mic:
-        mics = [d for d in devs if d["maxInputChannels"] > 0 and not d.get("isLoopbackDevice") and want_mic in d["name"].lower()]
-        if not mics:
-            sys.exit(f"No microphone matching '{want_mic}'. Run with --list-devices.")
-        mic = mics[0]
-    else:
-        mic = p.get_device_info_by_index(wasapi["defaultInputDevice"])
-
-    want_spk = cfg["audio"].get("speaker_device", "").lower()
-    if want_spk:
-        outs = [d for d in devs if d["maxOutputChannels"] > 0 and want_spk in d["name"].lower()]
-        if not outs:
-            sys.exit(f"No output device matching '{want_spk}'. Run with --list-devices.")
-        speaker = outs[0]
-    else:
-        speaker = p.get_device_info_by_index(wasapi["defaultOutputDevice"])
-
-    loopback = None
-    if speaker.get("isLoopbackDevice"):
-        loopback = speaker
-    else:
-        for lb in p.get_loopback_device_info_generator():
-            if speaker["name"] in lb["name"]:
-                loopback = lb
-                break
-    if loopback is None:
-        sys.exit(f"Couldn't find a loopback device for '{speaker['name']}'.")
-    return mic, loopback
+    try:
+        return devices.find_devices(p, pyaudio, cfg["audio"].get("mic_device", ""),
+                                    cfg["audio"].get("speaker_device", ""))
+    except devices.DeviceError as e:
+        sys.exit(str(e))
 
 
 def list_devices():

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<defs>
+<radialGradient id="glow" cx="128" cy="88" r="184" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#221C15"/>
+<stop offset="1" stop-color="#17130E"/>
+</radialGradient>
+</defs>
+<rect x="5" y="5" width="246" height="246" rx="51" fill="url(#glow)" stroke="#6B5530" stroke-width="6"/>
+<path d="M28 196Q37 172 46 196Q55 236 64 196Q73 140 82 196Q91 244 100 196Q109 180 118 196H124" fill="none" stroke="#EDE3D1" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M124 196L150.4 150.4" fill="none" stroke="#D8B25C" stroke-width="10" stroke-linecap="round"/>
+<path d="M139.8 168.6C129.8 118.2 165 57.4 212 44C216.9 87.4 186.1 140.6 139.8 168.6Z" fill="#D8B25C" stroke="none"/>
+<path d="M145.1 159.5L199.7 65.3" fill="none" stroke="#17130E" stroke-width="6" stroke-linecap="round"/>
+</svg>

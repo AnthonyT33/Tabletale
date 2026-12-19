@@ -240,6 +240,22 @@ def test_an_encoder_failure_propagates_after_earlier_chunks_were_finished_and_re
     assert [e["index"] for e in rig.entries] == [0]
 
 
+def test_an_encoder_failure_still_propagates_when_a_level_callback_is_set(tmp_path):
+    class FailingSecondWrite(FakeEncoder):
+        def write(self, f, audio16k):
+            super().write(f, audio16k)
+            if len(self.written) == 2:
+                raise RuntimeError("disk full")
+
+    rig = Rig(tmp_path, encoder=FailingSecondWrite(), on_level=lambda *a: None)
+    rig.writer.begin(0.0)
+    with pytest.raises(RuntimeError, match="disk full"):
+        rig.block(0.0, A, 32000)
+    assert (tmp_path / "mic" / "chunk_00000.flac").exists()
+    assert not (tmp_path / "mic" / "chunk_00001.flac").exists()
+    assert [e["index"] for e in rig.entries] == [0]
+
+
 def test_threaded_writer_drains_pushed_blocks_and_flushes_the_tail_on_stop(tmp_path):
     threads_before = set(threading.enumerate())
     rig = Rig(tmp_path, clock=lambda: 10.0)
@@ -266,3 +282,100 @@ def test_real_encoder_writes_16k_mono_pcm16_flac_from_48k_stereo(tmp_path):
     info = sf.info(str(tmp_path / "mic" / "chunk_00000.flac"))
     assert (info.samplerate, info.channels, info.subtype, info.frames) == (16000, 1, "PCM_16", 16000)
     assert rig.entries[0]["duration"] == 1.0
+
+
+class LevelSpy:
+    def __init__(self, rig_getter=None):
+        self.calls = []
+        self.chunks_written_at_call = []
+        self.rig_getter = rig_getter
+
+    def __call__(self, name, t, peak, rms):
+        self.calls.append((name, t, peak, rms))
+        if self.rig_getter is not None:
+            self.chunks_written_at_call.append(len(self.rig_getter().encoder.written))
+
+
+def test_on_level_reports_peak_and_rms_of_each_fed_mono_mix_after_the_block_is_appended(tmp_path):
+    spy = LevelSpy(lambda: rig)
+    rig = Rig(tmp_path / "with", name="table", on_level=spy)
+    plain = Rig(tmp_path / "plain", name="table")
+    for r in (rig, plain):
+        r.writer.begin(0.0)
+        r.writer.feed(0.5, np.tile(np.array([A, -A], np.int16), 4000).tobytes())
+        r.block(0.5, B, 8000)
+        r.writer.feed(2.75, pcm(16384, 4000))
+        r.writer.tick(5.0)
+    assert spy.calls == [("table", 0.5, 0.25, 0.25), ("table", 1.0, 0.5, 0.5),
+                         ("table", 2.75, 0.5, 0.5)]
+    assert spy.chunks_written_at_call == [0, 1, 2]
+    assert rig.entries == plain.entries
+    assert len(rig.encoder.written) == len(plain.encoder.written)
+    for got, want in zip(rig.encoder.written, plain.encoder.written):
+        assert np.array_equal(got, want)
+
+    stereo_spy = LevelSpy()
+    mic = Rig(tmp_path / "stereo", name="mic", channels=2, on_level=stereo_spy)
+    mic.writer.begin(0.0)
+    mic.writer.feed(0.5, np.tile(np.array([16384, 0], np.int16), 8000).tobytes())
+    assert stereo_spy.calls == [("mic", 0.5, 0.25, 0.25)]
+
+
+def test_a_failing_on_level_callback_never_costs_audio_and_is_tried_again_for_the_next_block(
+        tmp_path):
+    attempts = []
+
+    def failing(name, t, peak, rms):
+        attempts.append(t)
+        raise RuntimeError("meter bug")
+
+    rig = Rig(tmp_path, on_level=failing)
+    rig.writer.begin(0.0)
+    rig.writer.feed(1.0, pcm(A, 16000))
+    rig.writer.feed(2.0, pcm(B, 16000))
+    assert rig.entries == [entry(0, 0.0, 1.0), entry(1, 1.0, 1.0)]
+    assert np.array_equal(rig.encoder.written[0], wave((A, 16000)))
+    assert np.array_equal(rig.encoder.written[1], wave((B, 16000)))
+    assert attempts == [1.0, 2.0]
+
+
+def test_on_level_runs_on_the_writer_thread_not_in_push(tmp_path):
+    idents = []
+
+    def spy(name, t, peak, rms):
+        idents.append((t, threading.get_ident()))
+
+    rig = Rig(tmp_path, clock=lambda: 10.0, on_level=spy)
+    rig.writer.start(10.0)
+    rig.writer.push(10.5, pcm(A, 8000))
+    rig.writer.stop()
+    assert [t for t, _ in idents] == [10.5]
+    assert idents[0][1] != threading.get_ident()
+
+
+class FailingEncoder(FakeEncoder):
+    def __init__(self, exc):
+        super().__init__()
+        self.exc = exc
+
+    def write(self, f, audio16k):
+        raise self.exc
+
+
+def test_a_writer_thread_killed_by_a_chunk_write_failure_records_why_and_a_clean_stop_records_none(
+        tmp_path):
+    import errno
+    exc = OSError(errno.ENOSPC, "full")
+    failing = Rig(tmp_path / "failing", encoder=FailingEncoder(exc), clock=lambda: 10.0)
+    failing.writer.start(10.0)
+    failing.writer.push(11.0, pcm(A, 16000))
+    failing.writer.thread.join(2.0)
+    assert not failing.writer.thread.is_alive()
+    assert failing.writer.error is exc
+
+    clean = Rig(tmp_path / "clean", clock=lambda: 10.0)
+    clean.writer.start(10.0)
+    clean.writer.push(11.0, pcm(A, 16000))
+    clean.writer.stop()
+    assert len(clean.entries) == 1
+    assert clean.writer.error is None

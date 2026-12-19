@@ -7,6 +7,7 @@ from math import gcd
 
 import numpy as np
 
+from core.levels import block_level, pcm_to_mono
 from core.session import TARGET_SR
 
 
@@ -38,8 +39,9 @@ class TrackWriter:
     GAP_TOLERANCE = 0.25  # seconds of clock slack before padding with silence
 
     def __init__(self, name, rate, channels, session_dir, chunk_seconds, first_index, run_offset,
-                 on_chunk, *, encoder, clock=time.monotonic):
+                 on_chunk, *, encoder, clock=time.monotonic, on_level=None):
         self.name = name
+        self.on_level = on_level
         self.rate = rate
         self.channels = channels
         self.dir = session_dir / name
@@ -56,6 +58,7 @@ class TrackWriter:
         self.total = 0  # samples placed on the timeline this run
         self.buf = []
         self.buf_len = 0
+        self.error = None  # why the writer thread died, if it did
         self.q = queue.Queue()
         self.thread = threading.Thread(target=self._loop, name=f"writer-{name}", daemon=True)
 
@@ -78,6 +81,12 @@ class TrackWriter:
         self._flush(final=True)
 
     def _loop(self):
+        try:
+            self._run()
+        except Exception as exc:
+            self.error = exc
+
+    def _run(self):
         while True:
             try:
                 item = self.q.get(timeout=0.2)
@@ -91,12 +100,16 @@ class TrackWriter:
             self.feed(t, data)
 
     def feed(self, t, data):
-        block = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768.0
-        if self.channels > 1:
-            block = block.reshape(-1, self.channels).mean(axis=1)
+        block = pcm_to_mono(data, self.channels)
         block_start = t - len(block) / self.rate
         self._pad_to(block_start)
         self._append(block)
+        if self.on_level is not None:
+            try:
+                peak, rms = block_level(block)
+                self.on_level(self.name, t, peak, rms)
+            except Exception:
+                pass  # a meter bug must never cost audio
 
     def tick(self, now):
         self._pad_to(now - self.GAP_TOLERANCE)

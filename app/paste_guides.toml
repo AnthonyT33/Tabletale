@@ -1,0 +1,22 @@
+# One entry per assistant, in the order the picker shows them. "Other" is added by the app.
+
+[[assistant]]
+id = "claude"
+name = "Claude"
+guide = """Start a new chat in Claude. Click in the message box, paste what you copied with Ctrl+V and send it. \
+If it is too long to paste, attach the file for_ai.md from the session folder instead. \
+When the reply comes back, copy its "Updated campaign notes" section into the box on the Whole campaign tab and save it."""
+
+[[assistant]]
+id = "chatgpt"
+name = "ChatGPT"
+guide = """Start a new chat in ChatGPT. Click in the message box, paste what you copied with Ctrl+V and send it. \
+If it is too long to paste, attach the file for_ai.md from the session folder instead. \
+When the reply comes back, copy its "Updated campaign notes" section into the box on the Whole campaign tab and save it."""
+
+[[assistant]]
+id = "gemini"
+name = "Gemini"
+guide = """Start a new chat in Gemini. Click in the message box, paste what you copied with Ctrl+V and send it. \
+If it is too long to paste, attach the file for_ai.md from the session folder instead. \
+When the reply comes back, copy its "Updated campaign notes" section into the box on the Whole campaign tab and save it."""

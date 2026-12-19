@@ -1,0 +1,799 @@
+"""Every message the app shows, in plain language with a next step."""
+
+TRACK_NAMES = {"mic": "your microphone", "table": "the game audio"}
+
+ENCYCLOPEDIA_GROUPS = {"person": "People", "place": "Places", "faction": "Factions", "item": "Items",
+                       "thread": "Plot threads", "hook": "Quests", "session": "Sessions"}
+ALIGNMENT_NAMES = {"ally": "ally", "neutral": "neutral", "enemy": "enemy"}
+HOOK_STATUS_NAMES = {"open": "afoot", "paid_off": "fulfilled", "dropped": "abandoned"}
+
+TIER_NAMES = {"fastest": "the fastest", "balanced": "balanced", "most_accurate": "the most accurate"}
+
+WIZARD_PAGES = {
+    "welcome": (
+        "Welcome",
+        "This app records your tabletop RPG sessions on Roll20, writes a transcript that shows who said what, "
+        "and makes a recap file you can paste into the AI chat assistant you use. Your recordings, "
+        "transcripts and voice data stay on this PC. The only downloads are the speech models, once, "
+        "during setup."),
+    "data_folder": (
+        "Where to keep your recordings",
+        "Your recordings, transcripts and campaign files go in this folder. Keep it on this PC: a "
+        "folder that syncs to OneDrive or another cloud service would upload your session audio."),
+    "hardware": (
+        "Your PC",
+        "The app checks this PC's graphics card, processor and memory and picks speech models that "
+        "fit."),
+    "install": (
+        "Install the speech software",
+        "The app now installs the software it uses to turn speech into text. The first time this "
+        "downloads up to about 3 GB, so it needs an internet connection and can take a while. Press "
+        "Install."),
+    "hf_account": (
+        "Make a Hugging Face account",
+        "The models that tell speakers apart come from Hugging Face, a free website for AI models. "
+        "Make a free account there (or sign in if you have one), then press Next."),
+    "model_terms": (
+        "Accept the speaker model terms",
+        "Both speaker models ask you to accept their terms before you can download them. While signed "
+        "in, open each page below, fill in the short form (\"Personal\" and \"N/A\" are fine) and "
+        "agree. Do this for both, then press Next."),
+    "create_token": (
+        "Create a Read token",
+        "Open your token page and press Create new token. Choose the Read tab (not Fine-grained), "
+        "type any name, and create it. Copy the token (it starts with hf_) and keep it for the next "
+        "step."),
+    "verify_download": (
+        "Paste your token",
+        "Paste the Read token you made (it starts with hf_) and press Check. The app keeps it in "
+        "Windows Credential Manager, not in a file. Then it downloads the speech models (up to about "
+        "2 GB) once, so game night needs no downloads. This can take a while."),
+    "audio": (
+        "Check your microphone and headphones",
+        "Choose your microphone and the speakers or headphones you hear Roll20 through, then press "
+        "Test. Say something and play a sound, a video will do: both bars should move. Wear "
+        "headphones while you play. With speakers, your microphone also picks up the other players, "
+        "and the app treats everything on your microphone as you, the DM."),
+    "campaign": (
+        "Your campaign",
+        "Name your campaign and list who plays which character. Leave a character blank if you don't "
+        "know it yet. The first row is you, the Dungeon Master. Then check how many other people are "
+        "on the voice call, not counting you, so the app can tell voices apart."),
+}
+
+SETUP_MENU = {
+    "all": "Run all setup steps again",
+    "welcome": "What this app does",
+    "data_folder": "Change where recordings are kept",
+    "hardware": "Check this PC again",
+    "install": "Install the speech software again",
+    "hf_account": "Hugging Face account",
+    "model_terms": "Accept the speaker model terms",
+    "create_token": "Create a new Read token",
+    "verify_download": "Paste a new token or download the models again",
+    "audio": "Change microphone or headphones",
+    "campaign": "Add a campaign",
+}
+
+MESSAGES = {
+    "setup_menu": "Setup",
+    "setup_while_recording": "Stop recording to change the setup.",
+    "setup_while_processing": "Wait for processing to finish, or press Cancel, to change the setup.",
+    "session_new": "{session}: not processed yet",
+    "session_partial": "{session}: processing was started but not finished",
+    "session_done": "{session}: processed",
+    "session_unended": "{session}: recording wasn't finished",
+    "process_now": "Process now",
+    "process_carry_on": "Carry on processing",
+    "process_again": "Process again",
+    "process_no_sessions": "This campaign has no recorded sessions yet. Record one, then come back here.",
+    "process_while_recording": "Stop recording before you process a session.",
+    "process_unended": ("This recording wasn't finished. Press Process now to finish and process it. "
+                        "You can't resume recording into it after that."),
+    "process_finish_failed": ("Couldn't finish this session. Check the drive is connected and not full, then "
+                              "press Process now. If it still fails, restart the app."),
+    "process_unprocessed_only": "Not processed yet ({count})",
+    "process_all_processed": "Every session in this campaign has been processed.",
+    "process_done_chime": "Sound when done",
+    "process_done_chime_tip": ("Plays a short sound when processing finishes or stops with a problem. It does not "
+                               "play when you cancel."),
+    "process_chime_not_saved": ("Couldn't change the sound setting. Check you can save files in the app's settings "
+                                "folder, then try again."),
+    "process_running": "Processing {session}. This can take a long time. You can keep using your PC.",
+    "process_step_starting": "Getting ready…",
+    "process_step_load_speech_model": "Loading the speech model…",
+    "process_step_read_mic_audio": "Reading your microphone recording…",
+    "process_step_transcribe_mic": "Transcribing your mic…",
+    "process_step_read_game_audio": "Reading the game audio recording…",
+    "process_step_transcribe_game": "Transcribing game audio…",
+    "process_step_find_speakers": "Finding who is speaking…",
+    "process_step_write_transcript": "Writing the transcript and the recap file…",
+    "process_step_speakers_segmentation": "Marking the speech…",
+    "process_step_speakers_counting": "Counting the voices…",
+    "process_step_speakers_embeddings": "Learning each voice…",
+    "process_step_speakers_grouping": "Grouping the voices…",
+    "process_step_speakers_combining": "Putting it all together…",
+    "process_step_percent": "{percent}%",
+    "process_step_percent_left": "{percent}%, {left}",
+    "process_run_estimating": "Whole run: estimating…",
+    "process_run_left": "Whole run: {left}",
+    "time_left_under_minute": "under a minute left",
+    "time_left_minute": "about a minute left",
+    "time_left_minutes": "about {minutes} minutes left",
+    "time_left_hour": "about an hour left",
+    "time_left_hours": "about {hours} hours left",
+    "process_stalled": "No progress for {minutes} minutes. It may be stuck: press Cancel, then try again.",
+    "process_stopping": "Stopping… everything finished so far is kept.",
+    "process_done": "Done. The transcript and the recap file are in {folder}.",
+    "process_skipped": ("{count} piece(s) of audio couldn't be read and were left out of the "
+                        "transcript."),
+    "process_cancelled": "Processing stopped. Everything finished so far is kept. Press Carry on processing to continue.",
+    "process_failed": ("Processing stopped unexpectedly. Everything finished so far is kept. Check the "
+                       "drive has free space, then press Carry on processing."),
+    "process_no_token": ("Identifying speakers needs your Hugging Face token, and the app can't find "
+                         "it. Open Setup and choose \"Paste a new token or download the models "
+                         "again\", then press Carry on processing."),
+    "process_model_unavailable": ("The speaker model couldn't be loaded. Check your internet "
+                                  "connection, then open Setup and choose \"Paste a new token or "
+                                  "download the models again\". Then press Carry on processing."),
+    "process_notes_unreadable": ("Couldn't read this session's notes (session_notes.md in the session "
+                                 "folder). Fix or delete that file, then press Carry on processing."),
+    "process_campaign_file": ("Couldn't use the settings saved for this campaign. Open Setup and choose "
+                              "\"Add a campaign\" with the same name to save them again, then press "
+                              "Carry on processing."),
+    "process_start_failed": ("The app couldn't start processing. Restart the app and try again. If it "
+                             "keeps failing, run \"Install the speech software again\" from Setup."),
+    "process_close_confirm": ("Processing is still running. Stop it and close the app? Everything "
+                              "finished so far is kept, and you can press Carry on processing "
+                              "later."),
+    "import_button": "Import recording",
+    "import_title": "Import a recording",
+    "import_intro": ("Add a recording made outside the app, like a phone memo or a video of an online "
+                     "game. It becomes a new session in {campaign}. Several files become one, oldest "
+                     "first."),
+    "import_choose": "Choose files…",
+    "import_filter": "Recordings",
+    "import_drop_hint": "Or drag recordings from a folder onto this window.",
+    "import_no_files": "No files chosen yet.",
+    "import_name_label": "Session name",
+    "import_start": "Import",
+    "import_start_label": "Started at",
+    "import_start_format": "Like 2026-12-16 19:30",
+    "import_start_working": "Working out when it started…",
+    "import_start_from_file_time": ("Couldn't tell how long {file} is, so this is when it was saved. Change it "
+                                    "if it's wrong."),
+    "import_start_invalid": "Type the start time as a date and time, like 2026-12-16 19:30.",
+    "import_start_future": "That start time is in the future. Type when the recording started.",
+    "import_start_too_early": "That start time is too early. Use a date from 1970 on.",
+    "import_running": "Importing the recording. A long one can take a few minutes.",
+    "import_stopping": "Stopping the import…",
+    "import_cancelled": "Import stopped. Nothing was added. Press Import to start again.",
+    "import_failed": ("The import stopped unexpectedly and nothing was added. Press Import to try again. "
+                      "If it keeps failing, restart the app."),
+    "import_start_failed": "The app couldn't start the import. Restart the app and try again.",
+    "import_decoder_missing": ("The app can't read audio files right now. Run \"Install the speech "
+                               "software again\" from Setup, then try again."),
+    "import_disk_full": ("The drive is full, so nothing was added. Free up some space, then press Import "
+                         "again."),
+    "import_disk": ("Couldn't save the recording in the campaign folder. Check the drive is connected, "
+                    "then press Import again."),
+    "import_name_empty": "Type a name for the session.",
+    "import_name_long": "Use a session name of 60 characters or fewer.",
+    "import_name_invalid": ("That name can't be used for a folder. Leave out < > : \" / \\ | ? *, don't "
+                            "start or end it with a dot, and avoid names like CON or NUL."),
+    "import_done": "{session} was imported. Press Process now when you're ready.",
+    "import_wrong_type": ("{file} can't be imported, because the app can't read {type} files. Choose an "
+                          "audio or video recording, like .m4a, .mp3 or .mkv."),
+    "import_no_type": ("The app can't tell what kind of file {file} is, so it can't be imported. Choose an "
+                       "audio or video recording."),
+    "import_folder": "{file} is a folder. Open it, then choose or drag in the recordings inside it.",
+    "import_file_missing": ("Couldn't find {file}. Check it's still there, then choose the files "
+                            "again."),
+    "import_unreadable": ("Couldn't read {file}, so nothing was added. Check it plays on your PC, or "
+                          "choose the files without it."),
+    "import_no_audio": "{file} has no sound in it, so nothing was added. Choose the files again without it.",
+    "close_confirm":"You're still recording. Stop recording and close the app?",
+    "devices": "Mic: {mic} · Game: {table}",
+    "check_waiting_mic": "Checking your microphone: say something.",
+    "check_waiting_table": "Checking the game audio: make sure Roll20 is playing.",
+    "check_fail_mic": "No sound from your microphone yet. Check it is plugged in and not muted.",
+    "check_fail_table": ("No game audio yet. Make sure Roll20 is playing through your headphones. "
+                         "If nobody has spoken yet, this is fine."),
+    "silent_mic": ("No sound from your microphone for 5 minutes while the game audio is active. "
+                   "Check your mic isn't muted or unplugged."),
+    "silent_table": ("No game audio for 5 minutes while your microphone is active. "
+                     "Check Roll20 is still playing through your headphones."),
+    "no_mic": ("No microphone found. Plug in your headset (or choose a default microphone in Windows "
+               "sound settings), then press Start recording again."),
+    "no_output": ("No speakers or headphones found to record the game from. Plug in your headphones, "
+                  "then press Start recording again."),
+    "no_loopback": ("Windows won't let the app record the sound playing on {device}. Choose another "
+                    "playback device in Windows sound settings, then press Start recording again."),
+    "open_failed": ("Windows wouldn't let the app use {device}. Close other apps that might be using it, "
+                    "then press Start recording again."),
+    "open_failed_any": ("Windows wouldn't let the app use your audio devices. Close other apps that "
+                        "might be using them, then press Start recording again."),
+    "audio_missing": ("Part of the app needed for recording is missing. Run setup again, then restart "
+                      "the app."),
+    "encoder_missing": ("Part of the app needed for saving audio is missing. Run setup again, then "
+                        "restart the app."),
+    "folder_failed": ("Couldn't create a session folder in {path}. Check the drive has free space and "
+                      "that you can save files there, then press Start recording again."),
+    "start_failed": "Something went wrong starting the recording. Press Start recording to try again.",
+    "disk_full": ("Recording {track} stopped: the disk is full. Everything up to now is saved. Free up "
+                  "disk space, then press Stop and start a new recording."),
+    "disk": ("Recording {track} stopped: the app couldn't save to the disk. Everything up to now is "
+             "saved. Press Stop, check the drive, then start a new recording."),
+    "writer": ("Recording {track} stopped unexpectedly. Everything up to now is saved. Press Stop, then "
+               "start a new recording."),
+    "not_finished": ("Recording stopped and your audio is saved, but the app couldn't mark the session "
+                     "as finished. Check the drive has free space."),
+    "pause": "Pause recording",
+    "unpause": "Continue recording",
+    "paused_note": ("Paused. Nothing is being recorded. Press Continue recording when you're "
+                    "ready."),
+    "unpause_failed": ("Couldn't start recording again. Check your microphone and headphones are "
+                       "plugged in and no other app is using them, then press Continue recording. "
+                       "Everything recorded so far is kept."),
+    "pause_not_saved": ("Paused, and your audio is saved, but the app couldn't mark the pause in the "
+                        "session. Check the drive has free space."),
+    "resume": ("The recording from {session} wasn't stopped properly. Resume recording into that "
+               "session, or mark it as finished? Everything recorded so far is kept either way."),
+    "finish_failed": ("Couldn't mark the session from {session} as finished. Check the drive, then "
+                      "choose the campaign again."),
+    "notes_for": "Notes for {session}",
+    "notes_failed": ("Couldn't save your notes for {session}. Check the drive has free space and that "
+                     "you can save files there."),
+    "notes_unreadable": ("Couldn't open the saved notes for {session}, so the notes box is off for "
+                         "that session to keep them safe. Check session_notes.md in that session's "
+                         "folder."),
+    "on_call_invalid": ("Type how many other people are on the voice call as a whole number, such as 4. "
+                        "Don't count yourself."),
+    "campaign_glossary_label": "Names and words the app should spell right (optional)",
+    "campaign_glossary_hint": ("Characters, NPCs and places the app might mishear, separated by commas. "
+                               "For example: Zyndra Vael, Hollowmere, Qorvath."),
+    "glossary_too_long": ("That list of names is too long. Shorten it to 400 characters or fewer (about 30 "
+                          "names) by keeping the unusual ones and leaving out ordinary words."),
+    "campaign_empty": "Type a name for the campaign.",
+    "campaign_long": "Use a campaign name of 60 characters or fewer.",
+    "campaign_invalid": ("That name can't be used for a folder. Leave out < > : \" / \\ | ? * and don't "
+                         "start or end it with a dot."),
+    "campaign_failed": ("Couldn't create the campaign folder in {path}. Check you can save files "
+                        "there."),
+    "hw_gpu_fast": "{gpu} found: fast mode.",
+    "hw_gpu_small": ("{gpu} found: fast mode, with smaller models because the graphics card has "
+                     "little memory."),
+    "hw_gpu_unusable": ("{gpu} found, but it can't speed up transcription (it is too old or has too "
+                        "little memory). Processing will run overnight on the CPU."),
+    "hw_gpu_too_new": ("{gpu} found, but it is newer than this version of the app supports, so it "
+                       "can't speed up transcription yet. Processing will run overnight on the CPU."),
+    "hw_cpu": "No NVIDIA GPU: processing will run overnight on CPU.",
+    "hw_summary": "This PC has {cores} processor cores and {ram_gb} GB of memory.",
+    "token_ok": "Token {masked} works. Both speaker models are unlocked.",
+    "token_unknown": ("Token not recognised. Copy it again from your Hugging Face token page (it "
+                      "starts with hf_), paste it here and press Check."),
+    "token_terms": ("Token OK, but you haven't accepted the terms on {models}. Open the page, fill in "
+                    "the form (\"Personal\" and \"N/A\" are fine), then press Check again."),
+    "token_fine_grained": ("This looks like a fine-grained token. Make a Read token instead: on the "
+                           "token page choose the Read tab, then paste the new token here."),
+    "token_no_internet": "No internet. Check your connection, then press Check again.",
+    "token_unexpected": ("Hugging Face didn't answer as expected. Wait a few minutes, then press "
+                         "Check again."),
+    "token_store_failed": ("Your token works, but Windows wouldn't let the app save it in Credential "
+                           "Manager. Restart the app, then press Check again."),
+    "token_remove_failed": ("Couldn't remove your token from Windows Credential Manager. Restart the "
+                            "app, then try again."),
+    "data_folder_onedrive": ("{path} is inside OneDrive, so your session audio would be uploaded to "
+                             "the cloud. Choose a folder outside OneDrive to keep recordings on this "
+                             "PC only, or keep this folder anyway."),
+    "data_folder_failed": ("Couldn't create {path}. Choose another folder, or check you can save "
+                           "files there."),
+    "setup_save_failed": ("Couldn't save your setup progress in {path}. Check you can save files "
+                          "there, then try again."),
+    "wizard_position": "Step {n} of {total}",
+    "link_join": "Open the Hugging Face sign-up page",
+    "link_terms": "Open the {model} page",
+    "link_tokens": "Open your Hugging Face token page",
+    "link_failed": "Couldn't open your web browser. Go to {url} yourself.",
+    "hw_checking": "Checking this PC…",
+    "hw_probe_failed": "Couldn't check this PC's graphics card and memory. Press Next to carry on.",
+    "hw_tier_live": "Live transcript during the game: {tier} speech models.",
+    "hw_tier_final": "Overnight transcript: {tier} speech models.",
+    "token_env_offer": ("A Hugging Face token is already set on this PC ({masked}). Press Use it to check "
+                        "it, or paste a different token below and press Check."),
+    "token_checking": "Checking your token…",
+    "token_saved": ("A token is saved ({masked}). Press Download to get the speech models, or paste a "
+                    "new token and press Check."),
+    "download_preparing": "Getting ready to download the speech models…",
+    "download_progress": ("Downloading the speech models: {done_mb} of {total_mb} MB. You can keep "
+                          "using your PC."),
+    "download_done": "The speech models are downloaded.",
+    "download_offline": ("The download stopped: no internet. Check your connection, then press Try "
+                         "again. It carries on where it stopped."),
+    "download_disk": ("The download stopped because the disk is full. Free up some space, then press "
+                      "Try again. It carries on where it stopped."),
+    "download_refused": "Hugging Face refused the download. Paste your token again and press Check.",
+    "download_failed": ("The download stopped: Hugging Face didn't answer as expected. Wait a few "
+                        "minutes, then press Try again. It carries on where it stopped."),
+    "download_no_token": "No saved token. Paste your token and press Check.",
+    "install_checking": "Checking which version this PC needs…",
+    "install_gpu": "The app will install the version that uses your {gpu}.",
+    "install_cpu": ("The app will install the standard version. Processing will run overnight on the "
+                    "processor (CPU)."),
+    "install_gpu_too_new": ("Your {gpu} is newer than this version of the app supports, so it can't "
+                            "speed up transcription yet. The app will install the standard version and "
+                            "run processing overnight on the processor (CPU). You can carry on."),
+    "install_running": "Installing the speech software… This can take a while. You can keep using your PC.",
+    "install_done": "The speech software is installed.",
+    "install_offline": ("The install stopped: no internet. Check your connection, then press Try "
+                        "again."),
+    "install_disk": ("The install stopped because the disk is full. Free up a few GB, then press Try "
+                     "again."),
+    "install_failed": ("The install stopped unexpectedly. Restart the app and press Try again. If it "
+                       "keeps failing, restart your PC first."),
+    "audio_default": "Windows default: {device}",
+    "audio_default_plain": "Windows default",
+    "audio_list_failed": ("Couldn't list this PC's sound devices. Press Next to carry on: the app will "
+                          "use the Windows default microphone and speakers."),
+    "audio_no_mic": ("No microphone found. Plug in your headset (or choose a default microphone in "
+                     "Windows sound settings), then press Test. You can also press Next and plug it "
+                     "in before your game."),
+    "audio_no_output": ("No speakers or headphones found. Plug in your headphones, then press Test. "
+                        "You can also press Next and plug them in before your game."),
+    "audio_no_loopback": ("Windows won't let the app record the sound playing on {device}. Choose "
+                          "another output, then press Test."),
+    "audio_open_failed": ("Windows wouldn't let the app use {device}. Close other apps that might be "
+                          "using it, then press Test again."),
+    "audio_open_failed_any": ("Windows wouldn't let the app use your sound devices. Close other apps "
+                              "that might be using them, then press Test again."),
+    "audio_test_failed": ("Couldn't start the sound test. Press Test to try again, or press Next to "
+                          "carry on."),
+    "players_blank_name": ("Each player needs a name. Type a name in every row that has a character, "
+                           "or press Remove on that row."),
+    "players_duplicate": ("{name} is in the list twice. Give each player a different name, or press "
+                          "Remove on one of the rows."),
+    "players_save_failed": ("Couldn't save the players in {path}. Check you can save files there, then "
+                            "press Finish again."),
+    "audio_lost": ("The sound test stopped: no sound is coming from {device} any more. Check it is "
+                   "still plugged in, then press Test again."),
+    "naming_button": "Name the voices",
+    "naming_title": "Name the voices in {session}",
+    "naming_intro": ("Press Play to hear each voice, then pick a name from the list or type a new one. "
+                     "Voices you name are remembered on this PC, so the app can recognise them next time."),
+    "naming_name_placeholder": "Type a player's name",
+    "naming_talk": "Talks for {minutes} min",
+    "naming_matched": "Recognised as {name} ({percent}% match)",
+    "naming_not_matched": "Not recognised yet",
+    "naming_unnamed": "Not named yet",
+    "naming_new": "New name…",
+    "naming_music": "Music / noise",
+    "naming_same_as": "Same as {title}",
+    "naming_new_prompt": "Type the name:",
+    "naming_bad_name": "That name can't be used. Type a name, not a blank or a dash.",
+    "naming_own_voice": "Own voice (not a character)",
+    "naming_player_label": "Player",
+    "naming_character_label": "Plays character",
+    "naming_character_placeholder": "Type a character's name",
+    "naming_character_without_player": ("{title} plays {character} but has no player yet. Pick the player, "
+                                        "or set Plays character back to own voice, then press Save."),
+    "naming_memory_unreadable": ("Couldn't read the campaign memory file {path}, so the characters it knows "
+                                 "aren't listed. You can still type a character's name. To list them, fix or "
+                                 "move that file, then open this screen again."),
+    "naming_same_player_hint": ("Might be the same player as {titles}: they share a microphone and never "
+                                "talk at the same time."),
+    "naming_same_as_unnamed": ("{title} is set to \"Same as {target}\", but {target} has no name yet. "
+                               "Name {target}, or choose something else for {title}, then press Save."),
+    "naming_save_confirm": ("Save these names and remember the voices of {names}? The voices stay on "
+                            "this PC. The transcript is rewritten with the new names."),
+    "naming_save_confirm_none": ("Save these names? No new voices will be remembered. The voices stay "
+                                 "on this PC. The transcript is rewritten with the new names."),
+    "naming_character_voice": "{player} as {character}",
+    "naming_save_confirm_voices": ("Save these names and remember these voices? Players' own voices: "
+                                   "{names}. Character voices, kept apart from the player's own voice: "
+                                   "{characters}. The voices stay on this PC. The transcript is "
+                                   "rewritten with the new names."),
+    "naming_none_listed": "none",
+    "naming_voice_link_failed": ("The names and voices were saved, but the campaign memory couldn't be "
+                                 "told which character each voice belongs to. Check the files in the "
+                                 "campaign's memory folder, then press Name the voices and Save again."),
+    "naming_save_write_failed": ("Couldn't save the names in {folder}. Check you can save files "
+                                 "there, then press Save again."),
+    "naming_split_line": ("{speaker} has {percent}% of the talk time. That may be several people joined into "
+                          "one voice. To try to separate them, press Split further."),
+    "naming_split_button": "Split further\u2026",
+    "naming_discard_confirm": "You've changed some names but not saved them. Close without saving?",
+    "naming_play": "Play",
+    "naming_stop": "Stop",
+    "naming_clip_failed": ("Couldn't play this clip. Check your speakers or headphones are plugged in and "
+                           "turned on, then press Play again."),
+    "naming_clip_position": "Clip {number} of {count}",
+    "naming_unreadable": ("The voices for this session couldn't be read. Process the session again, "
+                          "then press Name the voices."),
+    "naming_voiceprints_unreadable": ("The saved voices for this campaign couldn't be read "
+                                      "(voiceprints.json in the campaign folder). Fix or delete that "
+                                      "file, then press Name the voices."),
+    "naming_no_voices": "No voices were found in this session, so there is nothing to name.",
+    "naming_saving": "Saving the names and rewriting the transcript…",
+    "naming_saved": "Names saved. The new transcript and the recap file are in {folder}.",
+    "naming_save_stopped": ("The names are saved, but the transcript wasn't rewritten. To try again, "
+                            "press Name the voices, then Save again."),
+    "naming_notes_unreadable": ("The names are saved, but this session's notes (session_notes.md in "
+                                "the session folder) couldn't be read. Fix or delete that file, then "
+                                "press Name the voices, then Save again."),
+    "naming_campaign_file": ("The names are saved, but the settings saved for this campaign couldn't "
+                             "be used. Open Setup and choose \"Add a campaign\" with the same name, "
+                             "then press Name the voices, then Save again."),
+    "viewer_button": "Open transcript",
+    "viewer_title": "Transcript of {session}",
+    "viewer_intro": ("Click a line to hear it. It plays in this PC's audio app, starting just before "
+                     "the line."),
+    "viewer_search": "Search the transcript",
+    "viewer_previous": "Previous",
+    "viewer_next": "Next",
+    "viewer_match_count": "{current} of {total}",
+    "viewer_no_matches": "No matches",
+    "viewer_no_lines": "This transcript has no lines to show.",
+    "viewer_line": "[{time}] {speaker}: {text}",
+    "viewer_unreadable": ("The transcript for this session couldn't be read. Process the session again, "
+                          "then open the transcript."),
+    "viewer_audio_missing": ("The audio for this line isn't available, so it can't be played. Check the "
+                             "session's recording files are still in its folder."),
+    "viewer_clip_failed": ("Couldn't save the clip in {folder}. Check you can save files there, then "
+                           "click the line again."),
+    "viewer_play_failed": ("Couldn't play this clip. Check this PC has an app that plays audio files, "
+                           "then click the line again."),
+    "viewer_audio_deleted": ("This session's recording was deleted to save space, so lines can't be played. "
+                             "The transcript is kept."),
+    "viewer_intro_deleted": ("This session's recording was deleted to save space. You can still read and "
+                             "search the transcript."),
+    "session_row_size": "{row} · {size}",
+    "storage_campaign_total": "Campaign size: {size}",
+    "storage_campaign_working": "Campaign size: measuring…",
+    "storage_campaign_unknown": "Campaign size: unknown",
+    "process_audio_removed": ("This session's recording was deleted to save space, so it can't be processed "
+                              "again. Its transcript, notes and names are kept."),
+    "reclaim_button": "Free up space…",
+    "reclaim_title": "Free up space: {session}",
+    "reclaim_working": "Measuring this session…",
+    "reclaim_summary": "This session takes up {total}. The recording is {audio} of that.",
+    "reclaim_nothing": "There's no recording left to remove.",
+    "reclaim_keep": "Keep everything",
+    "reclaim_keep_note": "Change nothing.",
+    "reclaim_merge": "Merge into one file per track",
+    "reclaim_merge_note": "Keeps all the audio, so it saves little space.",
+    "reclaim_delete": "Delete the recording",
+    "reclaim_delete_note": ("Frees about {size}. The transcript, notes, names and speaker samples are kept, "
+                            "but lines can't be played and the session can't be processed from scratch "
+                            "again."),
+    "reclaim_apply": "Apply",
+    "reclaim_merging": "Merging the recording. This can take a few minutes.",
+    "reclaim_deleting": "Deleting the recording…",
+    "reclaim_freed": "Done. Freed {freed}. This session now takes up {left}.",
+    "reclaim_merged_no_saving": ("Done. The recording is now one file per track. It didn't save any space "
+                                 "this time."),
+    "reclaim_delete_confirm_title": "Delete the recording?",
+    "reclaim_delete_confirm": ("Delete the recording of {session}? This can't be undone. The transcript, "
+                               "notes, names and speaker samples are kept."),
+    "reclaim_delete_yes": "Delete the recording",
+    "reclaim_delete_no": "Keep it",
+    "reclaim_not_processed": ("Part of this session's processing is missing, so its recording was left "
+                              "alone. Close this window, press Process again, then try once more."),
+    "reclaim_manifest_unreadable": ("This session's index file (manifest.json) can't be read, so nothing "
+                                    "was changed. Restore the session folder from a backup, then try "
+                                    "again."),
+    "reclaim_audio_unreadable": ("A piece of this session's recording is missing or damaged, so nothing "
+                                 "was changed. You can still delete the recording instead."),
+    "reclaim_no_audio": ("This session's recording was already deleted. There's nothing left to merge."),
+    "reclaim_write_failed": ("Couldn't write the merged recording, so nothing was changed. Free up disk "
+                             "space, then try again."),
+    "reclaim_remove_failed": ("Some recording files couldn't be removed. Close any program that may be "
+                              "using them, such as a media player, then choose the same option again to "
+                              "finish."),
+    "reclaim_failed": ("Something went wrong and the recording may be only partly changed. Choose the same "
+                       "option again; if it keeps failing, restart the app."),
+    "share_button": "Share…",
+    "share_title": "Share {session}",
+    "share_intro": ("Saves one .zip file you can send to your players. It holds the transcript, the "
+                    "session notes, the summary and the AI hand-off file. The hand-off file also contains "
+                    "your campaign notes."),
+    "share_include": "Include the recording ({size})",
+    "share_include_off": "Include the recording",
+    "share_include_deleted": "The recording was deleted to save space, so it can't be included.",
+    "share_include_unknown": ("The recording can't be included because this session's index file "
+                              "(manifest.json) can't be read."),
+    "share_include_none": "There's no recording left in this session to include.",
+    "share_save": "Save share file…",
+    "share_pick_title": "Save the share file",
+    "share_filter": "Zip files",
+    "share_packing": "Making the share file. With the recording this can take a few minutes.",
+    "share_saved": "Saved {file} ({size}) in:\n{folder}",
+    "share_saved_no_size": "Saved {file} in:\n{folder}",
+    "share_not_processed": "This session has no transcript yet. Process it first, then share it.",
+    "share_manifest_unreadable": ("The recording couldn't be added because this session's index file "
+                                  "(manifest.json) can't be read. Untick Include the recording and save "
+                                  "again."),
+    "share_bundle_failed": ("Couldn't write the share file. Free up disk space or pick another folder, "
+                            "then try again."),
+    "share_failed": "Couldn't make the share file. Try again; if it keeps failing, restart the app.",
+    "handoff_button": "AI hand-off",
+    "handoff_title": "AI hand-off for {session}",
+    "handoff_session_tab": "This session",
+    "handoff_campaign_tab": "Whole campaign",
+    "handoff_notes_label": ("Notes for this session (names, places and items as they are spelled in "
+                            "the game):"),
+    "handoff_notes_save": "Save notes",
+    "handoff_notes_saved": "Notes saved.",
+    "handoff_notes_unreadable": ("The notes for {session} couldn't be read, so they can't be edited here. "
+                                 "Fix or delete session_notes.md in the session folder, then open this "
+                                 "window again."),
+    "handoff_notes_failed": ("Couldn't save the notes in {folder}. Check you can save files there, then "
+                             "try again. Your text is still in the box."),
+    "handoff_assistant_label": "Which AI assistant do you use?",
+    "handoff_other_name": "Other",
+    "handoff_other_guide": ("Start a new chat in your assistant, paste what you copied with Ctrl+V and send "
+                            "it. If it is too long to paste, attach the file for_ai.md from the session "
+                            "folder instead. When the reply comes back, copy its \"Updated campaign notes\" "
+                            "section into the box on the Whole campaign tab and save it."),
+    "handoff_copy": "Copy for your AI",
+    "handoff_copied": "Copied. Paste it into a new chat with your AI assistant.",
+    "handoff_copied_file_failed": ("Copied, but the file {path} couldn't be updated. Paste what you copied. "
+                                   "Check you can save files in the session folder."),
+    "handoff_copy_failed": ("Couldn't put the hand-off together from the files in {folder}. Process the "
+                            "session again, then try again."),
+    "handoff_clipboard_failed": ("Couldn't copy to the clipboard. Attach the file {path} to your chat "
+                                 "instead."),
+    "handoff_paste_label": ("Paste your AI's updated notes here, then save them as this campaign's "
+                            "notes:"),
+    "handoff_paste_save": "Save campaign notes",
+    "handoff_paste_saved": "Campaign notes saved. The earlier version is kept as {backup}.",
+    "handoff_paste_saved_first": "Campaign notes saved.",
+    "handoff_paste_empty": "The box is empty. Paste your AI's updated notes first.",
+    "handoff_paste_unchanged": ("The campaign notes are the same as the ones this campaign already has, "
+                                "so they weren't saved again."),
+    "handoff_paste_notes_none": ("The paste had no campaign notes besides the campaign memory part, so the "
+                                 "campaign notes were left as they were."),
+    "handoff_memory_none": ("There was no campaign memory part in the paste, so the campaign memory wasn't "
+                            "updated. That part starts with the line BEGIN CAMPAIGN MEMORY 1 and ends with "
+                            "END CAMPAIGN MEMORY: paste your AI's whole reply including it, then save "
+                            "again."),
+    "handoff_memory_saved": ("Campaign memory saved for {session} (new entries: {created}, changed entries: "
+                             "{updated}, facts: {facts}, quests: {hooks})."),
+    "handoff_memory_skipped": ("Some parts couldn't be used and were skipped ({count}). They are listed in "
+                               "{path}, where you can add them by hand."),
+    "handoff_memory_unchanged": ("The campaign memory for {session} was already saved from this paste, so "
+                                 "it wasn't saved again."),
+    "handoff_memory_unreadable": ("The campaign memory part couldn't be read, so the campaign memory wasn't "
+                                  "updated. Ask your AI to write that part again in the requested format, "
+                                  "paste its reply here and save again."),
+    "handoff_memory_file_unusable": ("Couldn't read the campaign memory file {path}, so the campaign memory "
+                                     "wasn't updated. Fix or move that file, then save again."),
+    "handoff_memory_session_saved": ("The campaign memory for {session} was already saved from a different "
+                                     "paste, so this one wasn't used. To change it, edit the files in the "
+                                     "campaign's memory folder."),
+    "handoff_memory_party_failed": ("Couldn't read who plays whom from this campaign's settings, so the "
+                                    "campaign memory wasn't updated. Open Setup and choose \"Add a "
+                                    "campaign\" with the same name to save them again, then save here "
+                                    "again."),
+    "handoff_memory_failed": ("Couldn't save the campaign memory in {folder}. Check you can save files "
+                              "there, then save again. Your text is still in the box."),
+    "handoff_paste_failed": ("Couldn't save the campaign notes in {folder}. Check you can save files "
+                             "there, then try again. Your text is still in the box."),
+    "handoff_prompt_label": "The instructions your AI gets with each session:",
+    "handoff_prompt_save": "Save prompt",
+    "handoff_prompt_reset": "Reset to default",
+    "handoff_prompt_saved": "Prompt saved for this campaign.",
+    "handoff_prompt_empty": "The prompt can't be empty. Type instructions, or press Reset to default.",
+    "handoff_prompt_failed": ("Couldn't save the prompt in {folder}. Check you can save files there, then "
+                              "try again."),
+    "handoff_prompt_unreadable": ("The prompt file {path} couldn't be read, so it can't be edited here. "
+                                  "Check the file is there and is plain text, then open this window "
+                                  "again."),
+    "handoff_reset_confirm": ("Go back to the app's own prompt? Your changes to this campaign's prompt "
+                              "will be lost."),
+    "handoff_reset_done": "The prompt is back to the default.",
+    "handoff_discard_confirm": ("You've typed a prompt or pasted notes that aren't saved. Close without "
+                                "saving them?"),
+    "handoff_setting_failed": ("Your choice applies now, but couldn't be remembered for next time. Check "
+                               "you can save files in the app's settings folder."),
+    "shell_process_tab": "Process",
+    "shell_campaign_tab": "Campaign",
+    "shell_home_tab": "Home",
+    "shell_record_new": "Record new session",
+    "shell_record_resume": "Resume recording",
+    "shell_record_show": "Go to recording",
+    "shell_record_paused": "Paused: go to recording",
+    "home_no_campaign": "Choose or create a campaign at the top to see it here.",
+    "home_party": "The party",
+    "home_dm": "{player}, Dungeon Master",
+    "home_plays": "{player} plays {character}",
+    "home_party_unreadable": ("Couldn't read who plays whom from this campaign's settings. "
+                              "Open Setup and choose \"Add a campaign\" with the same name to save them again."),
+    "home_memory_unreadable": ("Couldn't read the campaign memory file {path}, so the story so far can't be "
+                               "shown. Fix or move that file, then open Home again."),
+    "home_story_empty": ("The story so far shows here after you save your AI's reply for a session in the "
+                         "AI hand-off window."),
+    "encyclopedia_search": "Search people, places, facts and quests",
+    "encyclopedia_back": "Back",
+    "encyclopedia_no_campaign": "Choose or create a campaign at the top to see its encyclopedia.",
+    "encyclopedia_empty": ("This campaign's encyclopedia is empty so far. It fills in each time you save "
+                           "your AI's reply in the AI hand-off window."),
+    "encyclopedia_unreadable": ("Couldn't read the campaign memory file {path}, so the encyclopedia can't be "
+                                "shown. Fix or move that file, then open Campaign again."),
+    "encyclopedia_pick": "Pick an entry on the left to read it.",
+    "encyclopedia_no_results": "Nothing matches your search. Try fewer or shorter words.",
+    "encyclopedia_hook_entry": "{seed} ({status})",
+    "encyclopedia_session_entry": "{session}: {summary}",
+    "encyclopedia_kind": "Kind: {descriptor}",
+    "encyclopedia_aliases": "Also called: {aliases}",
+    "encyclopedia_status": "Status: {status}",
+    "encyclopedia_summary": "Summary: {summary}",
+    "encyclopedia_first_seen": "First seen: {session}",
+    "encyclopedia_aligned_entry": "{entry} — {alignment}",
+    "encyclopedia_alignment_now": "Toward the party: {alignment}",
+    "encyclopedia_alignment_history": "Toward the party over time",
+    "encyclopedia_alignment_change": "{alignment} since {session}",
+    "encyclopedia_facts": "Facts",
+    "encyclopedia_fact": "{text} ({parts})",
+    "encyclopedia_contradicts": "Contradicts an earlier note: {text}",
+    "encyclopedia_links": "Connections",
+    "encyclopedia_link": "{source} {relation} {target}",
+    "encyclopedia_trigger": "Brings it back: {trigger}",
+    "encyclopedia_briefing_entry": "Previously on (briefing for the next session)",
+    "encyclopedia_briefing_title": "Previously on",
+    "encyclopedia_briefing_sessions": "Last sessions",
+    "encyclopedia_briefing_dated_session": "{session}, {date}",
+    "encyclopedia_briefing_cast": "People and factions to remember",
+    "encyclopedia_briefing_hooks": "Quests afoot",
+    "encyclopedia_first_noted": "First noted: {session}",
+    "encyclopedia_last_changed": "Last changed: {session}",
+    "encyclopedia_about": "About",
+    "encyclopedia_in_world_date": "In-world date: {date}",
+    "encyclopedia_created": "New entries",
+    "encyclopedia_updated": "Changed entries",
+    "encyclopedia_session_fact": "{name}: {text} ({parts})",
+    "encyclopedia_result_entity": "{name} ({descriptor})",
+    "encyclopedia_result_fact": "{name}: {text}",
+    "encyclopedia_result_hook": "Quest: {seed}",
+    "encyclopedia_tab_all": "All",
+    "encyclopedia_tab": "{name} ({count})",
+    "encyclopedia_pcs": "Player characters",
+    "encyclopedia_npcs": "Non-player characters",
+    "encyclopedia_new_button": "New since last session",
+    "encyclopedia_new_title": "New since last session",
+    "encyclopedia_new_last": "Last session: {session}",
+    "encyclopedia_new_nothing": "Nothing new was saved from that session.",
+    "encyclopedia_linked_from": "Linked from",
+    "encyclopedia_tab_empty": "Nothing in this category yet.",
+    "encyclopedia_no_results_tab": "None of the matches are in this category. Pick All to see them.",
+
+    "resplit_button": "Re-split speakers…",
+    "resplit_title": "Re-split speakers: {session}",
+    "resplit_count_label": "Voices to look for",
+    "resplit_help_live": ("Type how many people talk on the call, not counting you: your microphone is "
+                          "recorded on its own. The app then looks for that many voices, or one more."),
+    "resplit_help_import": ("Type how many people talk in this recording, you included. The app then looks "
+                            "for that many voices, or one more."),
+    "resplit_help_unknown": ("Type how many people talk in this session. The app then looks for that many "
+                             "voices, or one more."),
+    "resplit_help_split": ("Split further looks for more voices than there are people, so voices that were "
+                           "joined can come apart. One person may then have two voices: give both the same "
+                           "Player when you name them. You can change the number."),
+    "resplit_start": "Re-split",
+    "resplit_confirm": ("Split the speakers again, looking for {low} to {high} voices? The words in the "
+                        "transcript stay as they are. The names picked for this session are cleared, then "
+                        "filled in again where a voice matches one you saved. Your saved voices are not "
+                        "changed. This can take several minutes."),
+    "resplit_bad_count": "Type a whole number from 1 to 20, then press Re-split.",
+    "resplit_running": ("Splitting the speakers in {session} again. This can take several minutes. You can "
+                        "keep using your PC."),
+    "resplit_stopping": "Stopping… If the new voices were already saved, they are kept.",
+    "resplit_done": ("Done. Voices found in {session}: {found} (looked for {low} to {high}). Press Name the "
+                     "voices to name them."),
+    "resplit_done_plain": "Done. The speakers in {session} were split again. Press Name the voices to name them.",
+    "resplit_cancelled": "Re-split stopped. Nothing was changed. Press Re-split speakers to try again.",
+    "resplit_failed": ("Re-split stopped unexpectedly. Check the drive has free space, then press Re-split "
+                       "speakers again. If it's greyed out, press Carry on processing first."),
+    "resplit_not_started": ("Can't re-split while a session is being processed or recorded. Wait until it "
+                            "finishes, then try again."),
+    "resplit_not_ready": "Process this session first.",
+    "resplit_no_token": ("Re-splitting needs your Hugging Face token, and the app can't find it. Nothing was "
+                         "changed. Open Setup and choose \"Paste a new token or download the models again\", "
+                         "then press Re-split speakers again."),
+    "resplit_model_unavailable": ("The speaker model couldn't be loaded, so nothing was changed. Check your "
+                                  "internet connection, then open Setup and choose \"Paste a new token or "
+                                  "download the models again\". Then press Re-split speakers again."),
+    "resplit_campaign_file": ("Couldn't use the settings saved for this campaign. Open Setup and choose "
+                              "\"Add a campaign\" with the same name to save them again, then press Re-split "
+                              "speakers again."),
+    "process_nothing_new": ("Nothing new to do: this session was already fully processed. The transcript and "
+                            "the recap file are in {folder}. To look for a different number of voices, press "
+                            "Re-split speakers."),
+    "voices_in_range": "Voices found: {found} (looked for {low} to {high}).",
+    "voices_below": "Voices found: {found}, fewer than the {low} to {high} looked for.",
+    "voices_above": "Voices found: {found}, more than the {high} looked for.",
+    "voices_no_count": ("Voices found: {found}. No number of people was set for this campaign, so the app "
+                        "looked for any number."),
+    "voices_found": "Voices found: {found}.",
+    "voices_unknown": "The number of voices found couldn't be read.",
+    "voices_from_campaign": "The number to look for comes from this campaign's settings.",
+    "voices_from_resplit": "The number to look for was typed in Re-split speakers.",
+    "voices_check": "To see why, or to try another number, press Re-split speakers.",
+    "voices_naming_hint": ("If two people were joined into one voice, close this and press Re-split speakers "
+                           "on the Process tab."),
+    "engine_notes_heading": "Notes from the speaker finder:",
+
+    "voice_sample_button": "DM's voice sample…",
+    "voice_sample_title": "DM's voice sample",
+    "voice_sample_person_label": "Whose voice",
+    "voice_sample_file_label": "Recording",
+    "voice_sample_choose": "Choose file…",
+    "voice_sample_save": "Save",
+    "voice_sample_help": ("Choose a recording of only this person talking, at least {seconds} seconds long. A "
+                          "phone voice memo works. The app keeps the first minute and uses it to find and name "
+                          "this voice in recordings imported into this campaign. Saving again replaces it."),
+    "voice_sample_none": "None saved yet. With one, the app can find and name the DM in imported recordings.",
+    "voice_sample_saved": "Saved for {person}.",
+    "voice_sample_unreadable": "The saved sample can't be read. Save it again to use it.",
+    "voice_sample_wrong_type": "That file can't be used. Choose an audio or video recording.",
+    "voice_sample_no_file": "Choose a recording first, then press Save.",
+    "voice_sample_no_person": "Pick or type whose voice this is, then press Save. A blank or a dash can't be used.",
+    "voice_sample_decode_failed": ("Couldn't read that recording. Check it plays on your PC, or choose another "
+                                   "one, then press Save."),
+    "voice_sample_no_audio": "That recording has no sound in it. Choose another one, then press Save.",
+    "voice_sample_too_short": ("That recording is shorter than {seconds} seconds. Choose a longer one, then "
+                               "press Save."),
+    "voice_sample_save_failed": ("Couldn't save the sample in the campaign folder. Check the drive is connected "
+                                 "and has free space, then press Save again."),
+    "voice_sample_matched": "{speaker} is named {person}: it matches the DM's voice sample.",
+    "voice_sample_matched_renamed": "{speaker} matches the DM's voice sample.",
+    "voice_sample_no_match": ("No voice matched the DM's voice sample for {person}. If they were joined with "
+                              "someone else, close this and press Re-split speakers on the Process tab."),
+    "voice_sample_no_match_split": ("No voice matched the DM's voice sample for {person}. If they were joined "
+                                    "with someone else, press Split further."),
+    "voice_sample_no_speech": ("No speech was found in the DM's voice sample for {person}, so no voice was named "
+                               "from it. To save a clearer recording, press Re-split speakers on the Process "
+                               "tab, then DM's voice sample…"),
+    "voice_sample_unreadable_run": ("The DM's voice sample couldn't be read, so it wasn't used. To save it "
+                                    "again, press Re-split speakers on the Process tab, then DM's voice "
+                                    "sample…"),
+    "voice_sample_failed": ("The DM's voice sample couldn't be checked this time, so no voice was named from it. "
+                            "Name the voices here as usual, or press Re-split speakers on the Process tab to "
+                            "try again."),
+    "naming_matched_sample": "Named from the DM's voice sample",
+    "update_window_title": "Tabletale update",
+    "update_offer_title": "Tabletale {version} is ready",
+    "update_offer_current": "You have {current}. Here's what's new in {version}:",
+    "update_notes_name": "Release notes",
+    "update_offer_explain": ("Update downloads it, closes Tabletale, installs it and opens it again. Your "
+                             "campaigns and recordings stay as they are."),
+    "update_button": "Update",
+    "update_later": "Remind me later",
+    "update_skip": "Don't remind me again for this release",
+    "update_downloading_title": "Downloading Tabletale {version}",
+    "update_starting": "Starting the download...",
+    "update_progress": "{received} MB of {total} MB",
+    "update_cancel": "Cancel",
+    "update_closing": "Closing Tabletale to install the update...",
+    "update_failed_title": "Tabletale wasn't updated",
+    "update_offline": ("The update couldn't be downloaded. Check your internet connection, then close and "
+                       "reopen Tabletale to try again."),
+    "update_server": ("The update site isn't answering right now, so nothing was downloaded. Close Tabletale "
+                      "and try again later."),
+    "update_mismatch": ("The download was damaged, so nothing was installed. Close and reopen Tabletale to "
+                        "download it again."),
+    "update_disk": ("The update couldn't be saved on this PC, so nothing was installed. Free up some disk "
+                    "space, then close and reopen Tabletale."),
+    "update_launch_failed": ("The installer couldn't be started, so nothing was installed. Close and reopen "
+                             "Tabletale to try again."),
+    "update_busy": ("Tabletale is busy recording or processing, so it can't update now. When that's done, "
+                    "close and reopen Tabletale to update."),
+    "update_close": "Close",
+    "update_no_notes": "No notes came with this version.",
+    "changelog_title": "What's new in Tabletale {version}",
+    "changelog_done": "The update is installed and ready to use.",
+    "update_unfinished_title": "The update didn't finish",
+    "update_unfinished": ("Tabletale wasn't updated to {version}, so you still have {current}. Your campaigns "
+                          "are safe. To try again, close every Tabletale window first, then choose Update the "
+                          "next time Tabletale offers it."),
+    "update_ok": "OK",
+}

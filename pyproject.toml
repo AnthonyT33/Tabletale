@@ -1,5 +1,5 @@
 [project]
-name = "dnd-transcriber"
+name = "tabletale"
 version = "0.1.0"
 license = "MIT"
 requires-python = ">=3.11,<3.13"
@@ -7,7 +7,10 @@ dependencies = [
     "numpy<2",
     "scipy",
     "soundfile",
+    "av",
     "PyAudioWPatch; sys_platform == 'win32'",
+    "PySide6-Essentials; sys_platform == 'win32'",
+    "keyring>=25; sys_platform == 'win32'",
     "faster-whisper>=1.1.0",
     "pyannote.audio==3.3.2",
     # 1.x removed an option pyannote 3.3 relies on

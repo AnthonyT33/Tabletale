@@ -1,8 +1,13 @@
+from pathlib import Path
+
 import pytest
+from processing_fakes import INTRO
 
 import common
 from core import handoff
-from core.handoff import MIC, build_for_claude, build_transcript
+from core.handoff import MIC, build_transcript
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def utt(start, speaker, text, length=1.0, end=None):
@@ -101,9 +106,10 @@ def test_markdown_is_exact_and_row_starts_are_rounded_to_two_places():
     )
 
 
-def test_for_claude_stitches_prompt_party_notes_and_transcript_exactly():
-    text = build_for_claude("Prompt – text\n\n", {"Me": "DM", "Dave": "Thorin"}, "  Notes\n",
-                            "# T\nline\n")
+def test_handoff_stitches_prompt_party_campaign_notes_session_notes_and_transcript_exactly():
+    text = handoff.build_handoff(
+        "Prompt – text\n\n", {"Me": "DM", "Dave": "Thorin"}, "  Notes\n",
+        "\n  Zoë spelled with ë\nIreena  \n\n", "# T\nline\n")
     assert text == (
         "Prompt – text\n"
         "\n"
@@ -116,14 +122,103 @@ def test_for_claude_stitches_prompt_party_notes_and_transcript_exactly():
         "\n"
         "Notes\n"
         "\n"
-        "# 3. Transcript\n"
+        "# 3. Session notes\n"
+        "\n" + INTRO + "\n"
+        "\n"
+        "Zoë spelled with ë\nIreena\n"
+        "\n"
+        "# 4. Transcript\n"
         "\n"
         "# T\nline\n"
     )
+    assert not hasattr(handoff, "build_for_claude")
 
 
-@pytest.mark.parametrize("notes", [None, "  \n"], ids=["missing", "blank"])
-def test_for_claude_falls_back_when_party_or_notes_are_empty(notes):
-    text = build_for_claude("Prompt", {}, notes, "# T\n")
+def test_memory_text_is_its_own_stripped_block_between_the_prompt_and_the_first_section():
+    text = handoff.build_handoff("P\n", {"Me": "DM"}, None, None, "# T\n",
+                                 memory_text="## M\n\nBody\n")
+    assert text == (
+        "P\n\n## M\n\nBody\n\n# 1. Who plays whom\n\n- Me: DM\n\n# 2. Campaign notes so far\n\n"
+        "(none yet: this is the first recorded session)\n\n# 3. Session notes\n\n"
+        "(none for this session)\n\n# 4. Transcript\n\n# T\n")
+
+
+def test_memory_so_far_is_its_own_part_at_the_end_of_the_campaign_notes_section_and_names_no_assistant():
+    text = handoff.build_handoff("P\n", {"Me": "DM"}, "N\n", None, "# T\n", memory_text="## M\n",
+                                 memory_so_far="BODY\n")
+    assert text == (
+        "P\n\n## M\n\n# 1. Who plays whom\n\n- Me: DM\n\n# 2. Campaign notes so far\n\nN\n\n"
+        "## Campaign memory so far\n\n" + handoff.MEMORY_SO_FAR_INTRO + "\n\nBODY\n\n"
+        "# 3. Session notes\n\n(none for this session)\n\n# 4. Transcript\n\n# T\n")
+    for assistant in ("claude", "chatgpt", "gemini"):
+        assert assistant not in handoff.MEMORY_SO_FAR_INTRO.casefold()
+
+
+@pytest.mark.parametrize("memory_so_far", [
+    pytest.param(None, id="none"),
+    pytest.param("", id="empty"),
+    pytest.param("  \n", id="whitespace-only"),
+])
+def test_a_missing_or_blank_memory_so_far_leaves_the_hand_off_unchanged(memory_so_far):
+    args = ("P\n", {"Me": "DM"}, "N\n", "Typed\n", "# T\n")
+    assert handoff.build_handoff(*args, memory_text="## M\n", memory_so_far=memory_so_far) == (
+        handoff.build_handoff(*args, memory_text="## M\n"))
+
+
+@pytest.mark.parametrize("session_notes, campaign_notes", [
+    pytest.param(None, None, id="both-missing"),
+    pytest.param("", "  \n", id="empty-session-notes-blank-campaign-notes"),
+    pytest.param(" \n\t", None, id="whitespace-only-session-notes"),
+])
+def test_handoff_falls_back_to_placeholders_when_party_or_either_notes_are_empty(
+        session_notes, campaign_notes):
+    text = handoff.build_handoff("Prompt", {}, campaign_notes, session_notes, "# T\n")
     assert "(not filled in; work it out from the transcript)" in text
     assert "(none yet: this is the first recorded session)" in text
+    assert text.endswith("# 3. Session notes\n\n(none for this session)\n\n# 4. Transcript\n\n# T\n")
+    assert INTRO not in text
+
+
+SENTENCE_ONE = (
+    "You are the campaign scribe for our tabletop RPG group. Below are (1) who plays whom, "
+    "(2) our campaign notes so far (may be empty for the first session), (3) notes typed during "
+    "tonight's session, such as names and items copied from the game's text chat (may be empty), "
+    "and (4) a machine transcript of tonight's session from Roll20 voice chat.")
+SPELLING_SENTENCE = (
+    "When a name is spelled several ways, use the spelling from the session notes if they have it, "
+    "then the campaign notes; otherwise pick the most likely spelling. Use it consistently.")
+
+
+def test_the_shipped_summary_prompt_replaces_the_old_file_and_names_the_session_notes_and_spelling_rule():
+    new, old = REPO_ROOT / "summary_prompt.md", REPO_ROOT / "claude_prompt.md"
+    assert new.is_file()
+    assert not old.exists()
+    text = new.read_text(encoding="utf-8")
+    assert SENTENCE_ONE in text
+    assert SPELLING_SENTENCE in text
+    assert "and (3) a machine transcript" not in text
+    assert "pick the most likely spelling and use it consistently" not in text
+
+
+def _read(path):
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def _tree_files(folder):
+    return [p for p in sorted(folder.rglob("*")) if p.is_file() and "__pycache__" not in p.parts]
+
+
+def test_no_shipped_file_uses_the_old_claude_names_and_no_code_or_default_text_names_claude():
+    old_names = ("for_claude.md", "claude_prompt.md", "For Claude:")
+    named = [REPO_ROOT / "README.md", REPO_ROOT / "config.toml", REPO_ROOT / "summary_prompt.md",
+             *REPO_ROOT.glob("*.py"), *REPO_ROOT.glob("*.bat"),
+             *_tree_files(REPO_ROOT / "core"), *_tree_files(REPO_ROOT / "app")]
+    old_name_hits = sorted(f"{p.relative_to(REPO_ROOT).as_posix()}: {n}"
+                           for p in named for n in old_names if n in _read(p))
+    assert old_name_hits == []
+
+    agnostic = [REPO_ROOT / "config.toml", REPO_ROOT / "summary_prompt.md", *REPO_ROOT.glob("*.py"),
+                *(p for d in ("core", "app") for p in _tree_files(REPO_ROOT / d) if p.suffix == ".py")]
+    claude_hits = sorted(p.relative_to(REPO_ROOT).as_posix() for p in agnostic
+                         if "claude" in _read(p).casefold())
+    assert claude_hits == []

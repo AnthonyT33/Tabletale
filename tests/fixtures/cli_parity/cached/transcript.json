@@ -25,21 +25,9 @@
   },
   {
     "start": 41.0,
-    "end": 42.6,
-    "speaker": "Dave",
-    "text": "I draw my"
-  },
-  {
-    "start": 43.4,
-    "end": 43.8,
-    "speaker": "Speaker 1",
-    "text": "cough"
-  },
-  {
-    "start": 44.5,
     "end": 45.0,
     "speaker": "Dave",
-    "text": "axe,"
+    "text": "I draw my cough axe,"
   },
   {
     "start": 65.0,

@@ -1,1 +1,3 @@
 *.sh text eol=lf
+app/assets/icon/sources.sha256 text eol=lf
+app/assets/sounds/*.wav binary

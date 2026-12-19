@@ -36,6 +36,7 @@ sessions/
 voiceprints.json
 *.flac
 *.wav
+!/app/assets/sounds/*.wav
 
 # --- OS / editor ---
 .DS_Store

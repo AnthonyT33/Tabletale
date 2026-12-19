@@ -1,8 +1,9 @@
-"""Shared helpers: config, crash-safe file writes, model loading."""
+"""Shared helpers: config and crash-safe file writes."""
 import os
 from pathlib import Path
 
 from core.config import config_path as _config_path, read_config
+from core.engines import load_whisper  # noqa: F401  (re-exported for live.py)
 from core.fileio import atomic_write_json, atomic_write_text  # noqa: F401  (re-exported)
 from core.handoff import fmt_ts  # noqa: F401  (re-exported for live.py)
 from core.session import MANIFEST, TARGET_SR  # noqa: F401  (re-exported)
@@ -32,14 +33,3 @@ def append_lines(path, lines):
         f.write("\n".join(lines) + "\n")
         f.flush()
         os.fsync(f.fileno())
-
-
-def load_whisper(model_name, device, compute_type):
-    # On Windows, importing torch first puts its CUDA/cuDNN DLLs on the search path,
-    # which faster-whisper (CTranslate2) needs to find cublas64_12.dll / cudnn64_9.dll.
-    try:
-        import torch  # noqa: F401
-    except ImportError:
-        pass
-    from faster_whisper import WhisperModel
-    return WhisperModel(model_name, device=device, compute_type=compute_type)

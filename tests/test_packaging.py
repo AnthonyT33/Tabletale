@@ -143,6 +143,26 @@ class TestPyproject:
 
         assert uv["package"] is False
 
+    def test_qt_is_a_windows_only_runtime_requirement_and_only_the_essentials_package(self):
+        reqs = _requirements(_toml("pyproject.toml")["project"])
+
+        qt = reqs["pyside6-essentials"]
+        assert qt.marker is not None
+        assert qt.marker.evaluate({"sys_platform": "win32"}) is True
+        assert qt.marker.evaluate({"sys_platform": "linux"}) is False
+        assert "pyside6" not in reqs
+        assert "pyside6-addons" not in reqs
+
+    def test_keyring_is_a_windows_only_runtime_requirement(self):
+        reqs = _requirements(_toml("pyproject.toml")["project"])
+
+        keyring = reqs["keyring"]
+        assert keyring.marker is not None
+        assert keyring.marker.evaluate({"sys_platform": "win32"}) is True
+        assert keyring.marker.evaluate({"sys_platform": "linux"}) is False
+        assert Version("25.0") in keyring.specifier
+        assert Version("24.3") not in keyring.specifier
+
 
 class TestPytestConfig:
     def test_pytest_reads_pyproject_with_tests_dir_and_repo_root_on_path(self, pytestconfig):
@@ -212,6 +232,32 @@ class TestLock:
 
         assert _packages_named(packages, "pytest")
         assert _packages_named(packages, "ruff")
+
+    def test_qt_locks_the_essentials_package_for_windows_only_and_never_the_addons(self):
+        packages = _lock_packages()
+        root = _root_package(packages)
+        edges = [d for d in root["dependencies"]
+                 if canonicalize_name(d["name"]) == "pyside6-essentials"]
+
+        for env in WINDOWS_ENVS:
+            applicable = [e for e in edges if _marker_matches(e, env)]
+            assert len(applicable) == 1, env["sys_platform"]
+            assert _resolve_locked(packages, applicable[0])["name"] == "pyside6-essentials"
+        for env in LINUX_ENVS:
+            assert [e for e in edges if _marker_matches(e, env)] == [], env["sys_platform"]
+        assert _packages_named(packages, "pyside6-addons") == []
+
+    def test_keyring_locks_one_root_edge_for_windows_only(self):
+        packages = _lock_packages()
+        root = _root_package(packages)
+        edges = [d for d in root["dependencies"] if canonicalize_name(d["name"]) == "keyring"]
+
+        for env in WINDOWS_ENVS:
+            applicable = [e for e in edges if _marker_matches(e, env)]
+            assert len(applicable) == 1, env["python_full_version"]
+            assert _resolve_locked(packages, applicable[0])["name"] == "keyring"
+        for env in LINUX_ENVS:
+            assert [e for e in edges if _marker_matches(e, env)] == [], env["sys_platform"]
 
     def test_lock_has_no_cuda_runtime_wheels_or_triton(self):
         names = {canonicalize_name(p["name"]) for p in _lock_packages()}

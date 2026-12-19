@@ -6,6 +6,7 @@ import queue
 import threading
 
 from common import append_lines, fmt_ts, load_whisper
+from core.campaign import whisper_prompts
 
 
 class LiveTranscriber(threading.Thread):
@@ -13,7 +14,7 @@ class LiveTranscriber(threading.Thread):
         super().__init__(name="live-transcriber", daemon=True)
         self.cfg = cfg["live"]
         self.labels = {"mic": cfg["session"]["my_name"], "table": cfg["session"]["table_label"]}
-        self.prompt = cfg["final"].get("initial_prompt") or None
+        self.prompts = whisper_prompts(cfg["final"].get("initial_prompt"))
         self.out = session_dir / "live_transcript.md"
         self.q = queue.Queue()
         self.model = None
@@ -55,7 +56,7 @@ class LiveTranscriber(threading.Thread):
                 for track in ("mic", "table"):
                     segments, _ = self.model.transcribe(
                         str(paths[track]), language=self.cfg.get("language") or None, beam_size=1,
-                        vad_filter=True, condition_on_previous_text=False, initial_prompt=self.prompt)
+                        vad_filter=True, condition_on_previous_text=False, **self.prompts)
                     for s in segments:
                         text = s.text.strip()
                         if text:

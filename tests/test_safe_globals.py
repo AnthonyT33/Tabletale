@@ -98,9 +98,9 @@ def test_load_with_allowlist_gives_up_with_a_plain_message_after_ten_attempts():
     assert len(calls) == 10
 
 
-def test_process_load_pipeline_allows_the_four_known_classes_then_each_trusted_global_it_hits(
+def test_engines_load_pipeline_allows_the_four_known_classes_then_each_trusted_global_it_hits(
         monkeypatch):
-    import process
+    from core import engines
 
     class TorchVersion: ...
     class Specifications: ...
@@ -136,7 +136,7 @@ def test_process_load_pipeline_allows_the_four_known_classes_then_each_trusted_g
            Resolution=Resolution)
     module("pyannote.fakemod", Thing=Thing)
 
-    assert process._load_pipeline("tok") is sentinel
+    assert engines.load_pipeline("tok") is sentinel
     assert allow_calls == [[TorchVersion, Specifications, Problem, Resolution], [Thing]]
     assert pipeline_calls == [(("pyannote/speaker-diarization-3.1",), {"use_auth_token": "tok"})] * 2
 

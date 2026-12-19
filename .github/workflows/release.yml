@@ -1,0 +1,56 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: python tools/release.py check
+      - run: choco install innosetup --version 6.7.1 -y --no-progress
+      - run: python tools/build_installer.py
+      - run: python tools/release.py package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tabletale-release
+          path: dist/
+          if-no-files-found: error
+  release:
+    needs: build
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tabletale-release
+          path: dist
+      - name: Verify the checksum
+        shell: bash
+        working-directory: dist
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          sha256sum --check --strict "Tabletale-Setup-$V.exe.sha256"
+      - name: Create the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "dist/Tabletale-Setup-$V.exe" "dist/Tabletale-Setup-$V.exe.sha256" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Tabletale $GITHUB_REF_NAME" --notes-file dist/release-notes.md
