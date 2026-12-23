@@ -240,6 +240,13 @@ class FakeDialogVm:
         self.tick_idle = []
         self.due = []
         self.cancel_result = True
+        self.on_cancel = None
+        self.checks = []
+        self.switches = []
+        self.is_available = True
+        self.startup_on = True
+        self.switch_problem = None
+        self.check_result = True
 
     def state(self):
         return self.current
@@ -249,7 +256,29 @@ class FakeDialogVm:
 
     def cancel(self):
         self.calls.append(("cancel",))
+        if self.on_cancel is not None:
+            self.on_cancel()
         return self.cancel_result
+
+    def available(self):
+        return self.is_available
+
+    def startup_check_on(self):
+        return self.startup_on
+
+    def set_startup_check(self, on):
+        self.switches.append(on)
+        # fails once only, so a view that saves again while restoring its tick cannot loop forever
+        problem, self.switch_problem = self.switch_problem, None
+        if problem is None:
+            self.startup_on = on
+        return problem
+
+    def check_now(self, idle):
+        self.checks.append(idle)
+        if self.check_result:
+            self.current = fake_state("checking", version="", notes="")
+        return self.check_result
 
     def dismiss(self):
         self.calls.append(("dismiss",))

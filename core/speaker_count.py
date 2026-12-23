@@ -8,7 +8,7 @@ MAX_TYPED_VOICES = 20
 MAX_NOTES = 5
 MAX_NOTE_CHARS = 300
 NOTE_WORDS = ("speaker", "cluster")
-SOURCES = ("campaign", "resplit")
+SOURCES = ("campaign", "session", "resplit")
 DOMINANT_SHARE = 0.6
 MIN_SPLIT_HEADCOUNT = 3
 SPLIT_EXTRA = 1
@@ -18,6 +18,7 @@ class Requested(NamedTuple):
     low: int
     high: int
     source: str
+    players: "int | None" = None
 
 
 class SpeakerRun(NamedTuple):
@@ -77,9 +78,9 @@ def _count(value):
 
 
 def _requested(data):
-    low, high, source = (data.get(key) for key in ("min", "max", "source"))
+    low, high, source, players = (data.get(key) for key in ("min", "max", "source", "players"))
     if _count(low) and _count(high) and low <= high and source in SOURCES:
-        return Requested(low, high, source)
+        return Requested(low, high, source, players if _count(players) else None)
     return None
 
 

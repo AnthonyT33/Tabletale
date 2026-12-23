@@ -24,7 +24,7 @@ def facts(deps, tolerate_gpu_failure=False):
     return HardwareFacts(gpu, cores, ram if ram_known else 0), ram_known
 
 
-def probe(deps, settings_dir):
+def probe(deps, settings_dir, on_failure):
     try:
         hw, ram_known = facts(deps)
         assessment = assess(hw)
@@ -37,7 +37,8 @@ def probe(deps, settings_dir):
             lines.append(MESSAGES["hw_tier_live"].format(tier=TIER_NAMES[live]))
         lines.append(MESSAGES["hw_tier_final"].format(tier=TIER_NAMES[final]))
         return tuple(lines)
-    except Exception:
+    except Exception as exc:
+        on_failure(exc)
         return (MESSAGES["hw_probe_failed"],)
 
 
@@ -49,13 +50,14 @@ def plan(deps):
     return torch_plan(gpu)
 
 
-def download(deps, settings_dir, report):
+def download(deps, settings_dir, report, on_failure):
     try:
         token = read_token(deps.store)
-    except TokenStoreError:
+    except TokenStoreError as exc:
+        on_failure(exc)
         token = None
     if not token:
         return "download_no_token"
     hw, _ = facts(deps, tolerate_gpu_failure=True)
     items = models_to_download(load_settings(settings_dir), assess(hw))
-    return download_models(items, token, deps.fetcher, report, deps.env)
+    return download_models(items, token, deps.fetcher, report, deps.env, on_failure=on_failure)

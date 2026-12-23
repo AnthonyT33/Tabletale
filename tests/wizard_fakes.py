@@ -239,7 +239,7 @@ class FakeAudioDeps:
 
 def build_wizard(tmp_path, mode="one", step="verify_download", *, executor=None, store=None,
                  hub=None, fetcher=None, env=None, gpu="gtx", cores=6, ram=16301, seed=None,
-                 settings_dir=None, installer=None, audio=None, clock=0.0):
+                 settings_dir=None, installer=None, audio=None, clock=0.0, open_url=None, on_error=None):
     """A view-model wired to fakes. `env` defaults to a PYANNOTE_CACHE inside tmp_path.
 
     The audio seams and the FakeClock are wired only when `audio` (a FakeAudioDeps) is given;
@@ -262,11 +262,12 @@ def build_wizard(tmp_path, mode="one", step="verify_download", *, executor=None,
     fake_clock = FakeClock(clock)
     audio_seams = {} if audio is None else dict(
         list_devices=audio.list_devices, make_source=audio.make_source, clock=fake_clock)
-    deps = WizardDeps(open_url=browser, submit=executor.submit, env=env,
+    deps = WizardDeps(open_url=open_url or browser, submit=executor.submit, env=env,
                       probe_gpu=probes.probe_gpu, cpu_count=probes.cpu_count,
                       probe_ram_mb=probes.probe_ram_mb, store=store, hub=hub, fetcher=fetcher,
                       installer=installer, **audio_seams)
-    vm = WizardViewModel(settings_dir, tmp_path / "Data", deps, mode, step=step)
+    listening = {} if on_error is None else {"on_error": on_error}
+    vm = WizardViewModel(settings_dir, tmp_path / "Data", deps, mode, step=step, **listening)
     return SimpleNamespace(vm=vm, store=store, hub=hub, fetcher=fetcher, installer=installer,
                            executor=executor, browser=browser, probes=probes, env=env,
                            settings_dir=settings_dir, audio=audio, clock=fake_clock)

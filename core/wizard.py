@@ -2,6 +2,7 @@
 from pathlib import Path, PureWindowsPath
 
 from core.hardware import TIERS
+from core.install import ignore_failure
 from core.legacy_name import is_legacy_default
 from core.settings import load_settings, update_settings
 
@@ -37,13 +38,14 @@ def _with_step(settings_dir, step):
     return done if step in done else done + [step]
 
 
-def mark_done(settings_dir, step):
+def mark_done(settings_dir, step, on_failure=ignore_failure):
     """Record a step as done. Returns "ok" or "failed"."""
     if step not in STEPS:
         raise ValueError(f"unknown step {step!r}")
     try:
         update_settings(settings_dir, wizard_done=_with_step(settings_dir, step))
-    except OSError:
+    except OSError as exc:
+        on_failure(exc)
         return "failed"
     return "ok"
 
@@ -66,7 +68,7 @@ def in_onedrive(path, env):
     return any(part == "onedrive" or part.startswith("onedrive - ") for part in parts)
 
 
-def save_data_root(settings_dir, path, env, allow_cloud=False):
+def save_data_root(settings_dir, path, env, allow_cloud=False, on_failure=ignore_failure):
     """Create and remember the data folder. Returns "ok", "onedrive" (refused) or "failed"."""
     if not Path(path).is_absolute():
         raise ValueError(f"data folder must be an absolute path: {str(path)!r}")
@@ -76,7 +78,8 @@ def save_data_root(settings_dir, path, env, allow_cloud=False):
         Path(path).mkdir(parents=True, exist_ok=True)
         update_settings(settings_dir, data_root=str(path),
                         wizard_done=_with_step(settings_dir, "data_folder"))
-    except OSError:
+    except OSError as exc:
+        on_failure(exc)
         return "failed"
     return "ok"
 
@@ -102,7 +105,7 @@ def save_model_choice(settings_dir, live_tier, final_tier):
     return "ok"
 
 
-def save_audio_devices(settings_dir, mic_device, speaker_device):
+def save_audio_devices(settings_dir, mic_device, speaker_device, on_failure=ignore_failure):
     """Save both device names ("" is the Windows default) and mark `audio` done, in one write."""
     for name in (mic_device, speaker_device):
         if not isinstance(name, str):
@@ -110,6 +113,7 @@ def save_audio_devices(settings_dir, mic_device, speaker_device):
     try:
         update_settings(settings_dir, mic_device=mic_device, speaker_device=speaker_device,
                         wizard_done=_with_step(settings_dir, "audio"))
-    except OSError:
+    except OSError as exc:
+        on_failure(exc)
         return "failed"
     return "ok"

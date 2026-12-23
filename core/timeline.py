@@ -61,8 +61,8 @@ def window_track(manifest, track, start, seconds, read_chunk, on_unreadable=None
     return out
 
 
-def clip_at(manifest, start, seconds, read_chunk):
-    """Both tracks of a window summed and clipped to [-1, 1]; None when no chunk in it could be read."""
+def clip_at(manifest, start, seconds, read_chunk, tracks=TRACKS):
+    """The `tracks` of a window summed and clipped to [-1, 1]; None when no chunk in it could be read."""
     readable = []
 
     def counted(entry, first, count):
@@ -70,7 +70,7 @@ def clip_at(manifest, start, seconds, read_chunk):
         readable.append(entry)
         return data
 
-    mixed = sum(window_track(manifest, t, start, seconds, counted) for t in TRACKS)
+    mixed = sum(window_track(manifest, t, start, seconds, counted) for t in tracks)
     if not readable:
         return None
     return np.clip(mixed, -1.0, 1.0).astype(np.float32)

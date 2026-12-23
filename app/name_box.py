@@ -100,7 +100,7 @@ class NameBox(Choices):
 
     def show_options(self, options, selected):
         super().show_options(options, selected)
-        text = options[selected] if options else ""
+        text = options[selected] if options and selected >= 0 else ""
         if self.lineEdit().text() != text:
             self.lineEdit().setText(text)
         if not self.lineEdit().hasFocus():

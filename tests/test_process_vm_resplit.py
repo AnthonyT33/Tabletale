@@ -8,7 +8,7 @@ def message(key, **fields):
 
 
 def voices(found, low, high, notes=0):
-    return {"type": "voices", "found": found, "min": low, "max": high, "notes": notes}
+    return {"type": "voices", "found": found, "min": low, "max": high, "notes": notes, "players": low}
 
 
 def test_re_split_is_offered_for_a_done_session_while_idle_and_opens_its_dialog_on_that_session(tmp_path):

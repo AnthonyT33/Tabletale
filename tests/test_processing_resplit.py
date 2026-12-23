@@ -45,7 +45,7 @@ def test_a_resplit_records_its_own_range_and_notes_and_rebuilds_the_transcript_a
     proc.run(resplit=4)
 
     data = rig.read_json("work/diarization.json")
-    assert data["requested"] == {"min": 4, "max": 5, "source": "resplit"}
+    assert data["requested"] == {"min": 4, "max": 5, "source": "resplit", "players": 3}
     assert data["engine_notes"] == [CLUSTERS_NOTE]
     transcript = rig.text("transcript.md")
     assert "**Bryn:** Fine thanks" in transcript

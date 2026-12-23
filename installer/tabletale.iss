@@ -43,8 +43,12 @@ Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\core"
 Type: filesandordirs; Name: "{app}\python"
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
 [Icons]
 Name: "{autoprograms}\Tabletale"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m core.bootstrap"; WorkingDir: "{app}"; IconFilename: "{app}\app\assets\icon\tabletale.ico"; AppUserModelID: "Tabletale.App"
+Name: "{autodesktop}\Tabletale"; Filename: "{app}\python\pythonw.exe"; Parameters: "-m core.bootstrap"; WorkingDir: "{app}"; IconFilename: "{app}\app\assets\icon\tabletale.ico"; AppUserModelID: "Tabletale.App"; Tasks: desktopicon; Check: not FromApp
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "-m core.bootstrap"; WorkingDir: "{app}"; Description: "Launch Tabletale"; Flags: postinstall nowait skipifsilent

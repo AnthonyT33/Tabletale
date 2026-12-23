@@ -17,7 +17,7 @@ def test_a_fresh_speaker_stage_records_the_range_it_used_and_only_the_notes_abou
     data = rig.read_json("work/diarization.json")
     assert data["turns"] == TURNS
     assert data["labels"] == LABELS
-    assert data["requested"] == {"min": 3, "max": 4, "source": "campaign"}
+    assert data["requested"] == {"min": 3, "max": 4, "source": "campaign", "players": 3}
     assert data["engine_notes"] == [CLUSTERS_NOTE]
 
 
@@ -28,7 +28,7 @@ def test_a_fresh_speaker_stage_whose_engine_gave_no_notes_records_an_empty_list(
 
     data = rig.read_json("work/diarization.json")
     assert data["engine_notes"] == []
-    assert data["requested"] == {"min": 3, "max": 4, "source": "campaign"}
+    assert data["requested"] == {"min": 3, "max": 4, "source": "campaign", "players": 3}
 
 
 def test_a_fresh_speaker_stage_announces_the_voices_once_after_its_done_stage(tmp_path):
@@ -37,7 +37,8 @@ def test_a_fresh_speaker_stage_announces_the_voices_once_after_its_done_stage(tm
     rig.run()
 
     voices = [e for e in rig.log if e[:2] == ("notice", "voices")]
-    assert voices == [("notice", "voices", {"found": 2, "min": 3, "max": 4, "notes": [CLUSTERS_NOTE]})]
+    assert voices == [("notice", "voices", {"found": 2, "min": 3, "max": 4, "notes": [CLUSTERS_NOTE],
+                                           "players": 3, "source": "campaign"})]
     assert rig.log.index(voices[0]) > rig.log.index(("stage", "speakers", "done"))
 
 

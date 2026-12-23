@@ -168,6 +168,14 @@ class UrllibClient:
             response.close()
 
 
+def newer_release(client, current):
+    """The published release newer than `current`, or None; raises UpdateError when no usable release was read."""
+    release = parse_release(client.get_json(LATEST_URL))
+    if release is None:
+        raise UpdateError("server")
+    return release if should_offer(release.version, current, None) else None
+
+
 def check_for_update(client, app_dir, skipped, platform=sys.platform):
     """The newer release to offer, or None; never raises, and makes no request outside an installed app."""
     try:

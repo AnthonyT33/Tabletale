@@ -38,6 +38,18 @@ def _same_width(widgets, measure):
         widget.setMinimumWidth(width)
 
 
+def _fit_widest(widget, texts):
+    """Set the minimum width to what the widest of `texts` needs, keeping the text shown."""
+    widget.ensurePolished()
+    shown = widget.text()
+    widest = 0
+    for text in texts:
+        widget.setText(text)
+        widest = max(widest, widget.sizeHint().width())
+    widget.setMinimumWidth(widest)
+    widget.setText(shown)
+
+
 def _clip_caption():
     """The clip-position label, as wide as the widest "Clip n of m", so a changing text never moves Play."""
     label = QLabel()
@@ -57,7 +69,8 @@ def _clip_caption():
 
 
 class _Card(QFrame):
-    def __init__(self, index, on_choice, on_type, on_character, on_type_character, on_play):
+    def __init__(self, index, on_choice, on_type, on_play, on_character=None, on_type_character=None):
+        """Without `on_character` the card has no character row."""
         super().__init__()
         set_role(self, "card")
         self.title = QLabel()
@@ -70,20 +83,19 @@ class _Card(QFrame):
         self.match.setWordWrap(True)
         self.play = QPushButton(MESSAGES["naming_play"])
         self.play.clicked.connect(lambda: on_play(index))
-        self.play.ensurePolished()
-        widest = 0
-        for text in (MESSAGES["naming_play"], MESSAGES["naming_stop"]):
-            self.play.setText(text)
-            widest = max(widest, self.play.sizeHint().width())
-        self.play.setMinimumWidth(widest)
-        self.play.setText(MESSAGES["naming_play"])
+        _fit_widest(self.play, (MESSAGES["naming_play"], MESSAGES["naming_stop"]))
         self.choice = NameBox(lambda k: on_choice(index, k), lambda text: on_type(index, text),
                                MESSAGES["naming_name_placeholder"])
-        self.character = NameBox(lambda k: on_character(index, k), lambda text: on_type_character(index, text),
-                                  MESSAGES["naming_character_placeholder"])
         self.choice_label, choice_row = _labelled(MESSAGES["naming_player_label"], self.choice)
-        self.character_label, character_row = _labelled(MESSAGES["naming_character_label"], self.character)
-        _same_width((self.choice_label, self.character_label), lambda label: label.sizeHint().width())
+        self.character = None
+        if on_character is None:
+            _fit_widest(self.choice_label,
+                        (MESSAGES["naming_player_label"], MESSAGES["naming_character_label"]))
+        else:
+            self.character = NameBox(lambda k: on_character(index, k), lambda text: on_type_character(index, text),
+                                     MESSAGES["naming_character_placeholder"])
+            self.character_label, character_row = _labelled(MESSAGES["naming_character_label"], self.character)
+            _same_width((self.choice_label, self.character_label), lambda label: label.sizeHint().width())
         self.hint = QLabel()
         self.hint.setWordWrap(True)
         self.clip_position = _clip_caption()
@@ -98,7 +110,8 @@ class _Card(QFrame):
         layout.addWidget(self.talk)
         layout.addWidget(self.match)
         layout.addLayout(choice_row)
-        layout.addLayout(character_row)
+        if self.character is not None:
+            layout.addLayout(character_row)
         layout.addWidget(self.hint)
 
     def show_play(self, card):
@@ -116,10 +129,11 @@ class _Card(QFrame):
         self.show_play(card)
         self.choice.show_names(names)
         self.choice.show_options(card.options, card.selected)
-        self.character.show_enabled(card.character_enabled)
-        self.character_label.setEnabled(card.character_enabled)
-        self.character.show_names(card.character_names)
-        self.character.show_options(card.character_options, card.character_selected)
+        if self.character is not None:
+            self.character.show_enabled(card.character_enabled)
+            self.character_label.setEnabled(card.character_enabled)
+            self.character.show_names(card.character_names)
+            self.character.show_options(card.character_options, card.character_selected)
         self.hint.setText(card.hint)
         self.hint.setVisible(card.hint != "")
 
@@ -145,18 +159,13 @@ class NamingDialog(QDialog):
         self.notice = QLabel()
         self.notice.setWordWrap(True)
         set_role(self.notice, "notice")
-        self.cards = [_Card(i, self._choose, self._type, self._choose_character, self._type_character, self._play)
-                      for i in range(len(vm.state().cards))]
-        inner = QWidget()
-        column = QVBoxLayout(inner)
-        column.setContentsMargins(0, 0, 0, 0)
-        set_spacing(column, gap="md")
-        for card in self.cards:
-            column.addWidget(card)
-        column.addStretch(1)
+        state = vm.state()
+        self.cards = [_Card(i, self._choose, self._type, self._play, self._choose_character, self._type_character)
+                      for i in range(len(state.cards))]
+        self.mic_card = None if state.mic is None else self._make_mic_card()
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setWidget(inner)
+        scroll.setWidget(self._card_column())
         save = QPushButton("Save")
         set_role(save, "primary")
         save.clicked.connect(self._save)
@@ -179,12 +188,39 @@ class NamingDialog(QDialog):
         self.setTabOrder(self.engine_notes, self.split_button)
         self._refresh()
         apply_min_size(self, "naming")
-        if self.cards:
-            self.cards[0].choice.setFocus()
+        first = self.mic_card or next(iter(self.cards), None)
+        if first is not None:
+            first.choice.setFocus()
         self.timer = QTimer(self)
         self.timer.setInterval(PLAY_POLL_MS)
         self.timer.timeout.connect(self._poll_play)
         self.timer.start()
+
+    def _make_mic_card(self):
+        """The microphone's card: no character row, and its standing note also describes its box."""
+        card = _Card(0, lambda _, k: self._choose_mic(k), lambda _, text: self._type_mic(text),
+                     lambda _: self._play_mic())
+        set_role(card.hint, "caption")
+        card.hint.setTextFormat(Qt.TextFormat.PlainText)
+        card.choice.setAccessibleDescription(MESSAGES["naming_mic_note"])
+        return card
+
+    def _card_column(self):
+        inner = QWidget()
+        column = QVBoxLayout(inner)
+        column.setContentsMargins(0, 0, 0, 0)
+        set_spacing(column, gap="md")
+        if self.mic_card is not None:
+            column.addWidget(self.mic_card)
+        for card in self.cards:
+            column.addWidget(card)
+        column.addStretch(1)
+        return inner
+
+    def _paired(self, state):
+        """Each card widget with what it shows."""
+        mic = [] if self.mic_card is None else [(self.mic_card, state.mic)]
+        return [*mic, *zip(self.cards, state.cards)]
 
     def _split_row(self):
         row = QHBoxLayout()
@@ -211,20 +247,30 @@ class NamingDialog(QDialog):
         self.vm.choose(index, option)
         self._refresh()
 
-    def _type(self, index, text):
+    def _typed(self, accept, *args):
         """Accept typed text; ignored while a question is being asked or the dialog is closing.
 
         Closing is tracked with a flag because the focus-out fired by the close itself arrives while the dialog is still visible."""
         if self._asking or self._closing or not self.isVisible():
             return
-        self.vm.type_name(index, text)
+        accept(*args)
         self._refresh()
 
+    def _type(self, index, text):
+        self._typed(self.vm.type_name, index, text)
+
     def _type_character(self, index, text):
-        """Accept a typed character under the same conditions as a typed name."""
-        if self._asking or self._closing or not self.isVisible():
-            return
-        self.vm.type_character(index, text)
+        self._typed(self.vm.type_character, index, text)
+
+    def _type_mic(self, text):
+        self._typed(self.vm.type_mic, text)
+
+    def _choose_mic(self, option):
+        self.vm.choose_mic(option)
+        self._refresh()
+
+    def _play_mic(self):
+        self.vm.play_mic()
         self._refresh()
 
     def _choose_character(self, index, option):
@@ -234,7 +280,7 @@ class NamingDialog(QDialog):
     def _poll_play(self):
         """Only the Play buttons change when a clip ends: a full refresh would overwrite what is being typed."""
         if self.vm.tick():
-            for card, shown in zip(self.cards, self.vm.state().cards):
+            for card, shown in self._paired(self.vm.state()):
                 card.show_play(shown)
 
     def _play(self, index):
@@ -270,7 +316,7 @@ class NamingDialog(QDialog):
         self.split_button.setAccessibleDescription(state.split)
         self.notice.setText(state.notice)
         self.notice.setVisible(bool(state.notice))
-        for card, shown in zip(self.cards, state.cards):
+        for card, shown in self._paired(state):
             card.show_state(shown, state.names)
         if state.finished:
             self.accept()

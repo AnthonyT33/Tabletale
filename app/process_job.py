@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from app.child_log import failure_lines, failure_trace
 from app.child_stdin import watch_stdin
 from app.wizard_jobs import facts
 from core.campaign import CampaignFileError, overlay_campaign
@@ -116,7 +117,7 @@ def _process(argv, deps, emit):
             emit({"type": "skipped", "file": detail[0]})
         elif kind == "voices":
             emit({"type": "voices", "found": detail["found"], "min": detail["min"], "max": detail["max"],
-                  "notes": len(detail["notes"])})
+                  "notes": len(detail["notes"]), "players": detail["players"]})
 
     def on_step(step):
         emit({"type": "step", "step": step})
@@ -141,8 +142,8 @@ def main(argv, deps):
 
     Lines: estimate (stages: expected seconds per stage), stage (stage, status), progress (stage, done, total),
     step (step id), step_progress (done, total of the speaker step running), skipped (file), voices (found, min,
-    max, notes: how many notes were saved), then exactly one last line: done, cancelled or error (kind). No message
-    text is sent; engine output goes to stderr.
+    max, notes: how many notes were saved, players), then exactly one last line: done, cancelled or error (kind, trace).
+    No message text is sent; engine output goes to stderr.
     """
     def emit(event):
         deps.stdout.write(json.dumps(event) + "\n")
@@ -156,9 +157,10 @@ def main(argv, deps):
         except ProcessingCancelled:
             terminal = {"type": "cancelled"}
         except (ProcessingError, _Failed) as e:
-            terminal = {"type": "error", "kind": e.kind}
-        except Exception:
-            terminal = {"type": "error", "kind": "failed"}
+            terminal = {"type": "error", "kind": e.kind, "trace": failure_trace(e)}
+        except Exception as e:
+            print("\n".join(failure_lines(e)), file=sys.stderr)
+            terminal = {"type": "error", "kind": "failed", "trace": failure_trace(e)}
         emit(terminal)
     finally:
         sys.stdout = real_stdout

@@ -3,7 +3,7 @@ from process_vm_fakes import (CANCELLED, DONE, start_process, start_relabel, sta
                               step_progress)
 
 EMB = "speakers_embeddings"
-VOICES = {"type": "voices", "found": 2, "min": 3, "max": 4, "notes": 0}
+VOICES = {"type": "voices", "found": 2, "min": 3, "max": 4, "notes": 0, "players": 3}
 
 
 def text(key, **fields):

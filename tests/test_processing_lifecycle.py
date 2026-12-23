@@ -44,7 +44,8 @@ def test_completed_redo_regenerates_every_cache_file_and_keeps_old_speaker_clips
     assert rig.read_json("work/table_words.json") == WORDS_JSON
     assert rig.read_json("work/diarization.json") == {
         "turns": TURNS, "labels": LABELS,
-        "requested": {"min": 3, "max": 4, "source": "campaign"}, "engine_notes": []}
+        "requested": {"min": 3, "max": 4, "source": "campaign", "players": 3},
+        "engine_notes": []}
     assert np.array_equal(np.load(rig.work / "embeddings.npy"), CENTROIDS)
     assert list(rig.read_json("speakers.json")) == LABELS
     assert (rig.session_dir / "speakers/OLD.flac").read_bytes() == b"SENTINEL speakers/OLD.flac"

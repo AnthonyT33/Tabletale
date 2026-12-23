@@ -38,12 +38,12 @@ def message(key, **fields):
 
 
 class HandoffRig:
-    def __init__(self, root, *, guides=GUIDES):
+    def __init__(self, root, *, guides=GUIDES, key=KEY):
         self.root = Path(root)
         self.app = self.root / "app"
         self.settings_dir = self.root / "settings"
         self.campaign = self.root / "data" / "Camp"
-        self.session = self.campaign / "sessions" / KEY
+        self.session = self.campaign / "sessions" / key
         self.session.mkdir(parents=True)
         self.app.mkdir()
         (self.app / "summary_prompt.md").write_bytes(b"DEFAULT\n")
@@ -94,12 +94,14 @@ class HandoffRig:
         self.copied.append(text)
         return self.copy_ok
 
-    def vm(self, session=None):
+    def seams(self):
+        return {"app_dir": self.app, "settings_dir": self.settings_dir, "guides": self.guides,
+                "copy_text": self.copy_text, "now": lambda: NOW}
+
+    def vm(self, session=None, **seams):
         from app.handoff_vm import HandoffViewModel
-        return HandoffViewModel(
-            self.session if session is None else session, self.campaign, app_dir=self.app,
-            settings_dir=self.settings_dir, guides=self.guides, copy_text=self.copy_text,
-            now=lambda: NOW, on_notes_saved=self.saved.append)
+        return HandoffViewModel(self.session if session is None else session, self.campaign,
+                                on_notes_saved=self.saved.append, **self.seams(), **seams)
 
     def expected_text(self):
         from core.handoff_files import handoff_text

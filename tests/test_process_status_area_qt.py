@@ -179,7 +179,7 @@ def test_tab_from_share_lands_on_the_status_area_while_it_scrolls(tmp_path, show
 
     stop = panel.share_button.nextInFocusChain()
     for _ in range(200):
-        if stop.focusPolicy() != Qt.FocusPolicy.NoFocus:
+        if stop.focusPolicy() != Qt.FocusPolicy.NoFocus and stop.isVisible():
             break
         stop = stop.nextInFocusChain()
 

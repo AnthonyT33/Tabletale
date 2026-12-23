@@ -132,6 +132,8 @@ class WizardDialog(QDialog):
         return withdrawn
 
     def done(self, result):
+        # The dialog outlives its modal loop, and a later tick would apply a finished job's result.
+        self.timer.stop()
         self.vm.close()
         super().done(result)
 

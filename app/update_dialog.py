@@ -1,4 +1,4 @@
-"""The update prompt: one dialog that moves through offer, download, failure, changelog and unfinished faces."""
+"""The update prompt: one dialog with faces for checking, offer, download, failure and what came of an update."""
 import math
 import time
 
@@ -23,10 +23,14 @@ KEY_EVENTS = (QEvent.Type.KeyPress, QEvent.Type.KeyRelease)
 
 TITLES = {"offer": "update_offer_title", "downloading": "update_downloading_title",
           "handover": "update_downloading_title", "failed": "update_failed_title",
-          "changelog": "changelog_title", "unfinished": "update_unfinished_title"}
+          "changelog": "changelog_title", "unfinished": "update_unfinished_title",
+          "checking": "update_checking_title", "up_to_date": "update_none_title",
+          "check_failed": "update_check_failed_title"}
 SUB_KEYS = {"offer": "update_offer_current", "downloading": "update_offer_current",
             "handover": "update_offer_current", "failed": "update_offer_current", "changelog": "changelog_done"}
-EXPLAINED = ("offer", "downloading", "handover")
+EXPLAIN_KEYS = {"offer": "update_offer_explain", "downloading": "update_offer_explain",
+                "handover": "update_offer_explain", "unfinished": "update_unfinished", "up_to_date": "update_none"}
+SHORT_KINDS = ("unfinished", "checking", "up_to_date", "check_failed")
 
 
 def _notes_box():
@@ -63,6 +67,7 @@ class UpdateDialog(QDialog):
         self._kind = None
         self._shown = None
         self._notes_text = None
+        self._min_key = None
         self.setModal(True)
         self.setWindowTitle(MESSAGES["update_window_title"])
 
@@ -115,7 +120,8 @@ class UpdateDialog(QDialog):
 
         state = vm.state()
         self._render(state)
-        apply_min_size(self, "update_short" if state.kind == "unfinished" else "update", wrap=True)
+        self._min_key = "update_short" if state.kind in SHORT_KINDS else "update"
+        apply_min_size(self, self._min_key, wrap=True)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._sync)
         self.timer.start(TICK_MS)
@@ -150,11 +156,11 @@ class UpdateDialog(QDialog):
             return
         if kind == "offer":
             self.vm.answer("later")
-        elif kind == "downloading":
+        elif kind in ("checking", "downloading"):
             if not self.vm.cancel():
                 self._sync()
                 return
-        elif kind in ("changelog", "unfinished"):
+        elif kind in ("changelog", "unfinished", "up_to_date", "check_failed"):
             self.vm.dismiss()
         super().reject()
 
@@ -173,8 +179,8 @@ class UpdateDialog(QDialog):
             self._render(state)
 
     def _focus_face(self):
-        target = {"offer": self.update_button, "downloading": self.cancel, "handover": self.notes}.get(
-            self._kind, self.ack)
+        target = {"offer": self.update_button, "checking": self.cancel, "downloading": self.cancel,
+                  "handover": self.notes}.get(self._kind, self.ack)
         target.setFocus()
 
     def _set_notes(self, text):
@@ -185,25 +191,27 @@ class UpdateDialog(QDialog):
 
     def _render(self, state):
         kind, changed = state.kind, state.kind != self._kind
+        if changed and self._kind == "checking":
+            self._shown_at = self._clock()  # Update takes focus under the user's hands
         values = {"version": state.version, "current": state.current}
         self.title.setText(MESSAGES[TITLES[kind]].format(**values))
         self.sub.setText(MESSAGES[SUB_KEYS[kind]].format(**values) if kind in SUB_KEYS else "")
         self.sub.setVisible(kind in SUB_KEYS)
-        self.notes.setVisible(kind != "unfinished")
+        self.notes.setVisible(kind not in SHORT_KINDS)
         self._set_notes(state.notes)
         self._render_text(state, values)
         self._render_bar(state)
-        on_offer, working, ends = kind == "offer", kind in ("downloading", "handover"), kind in (
-            "failed", "changelog", "unfinished")
+        on_offer, working = kind == "offer", kind in ("checking", "downloading", "handover")
+        ends = not (on_offer or working)
         self.update_button.setDefault(False)
         self.ack.setDefault(False)
         self.skip.setVisible(on_offer)
         self.update_button.setVisible(on_offer)
         self.later.setVisible(on_offer)
         self.cancel.setVisible(working)
-        self.cancel.setEnabled(kind == "downloading")
+        self.cancel.setEnabled(kind in ("checking", "downloading"))
         self.ack.setVisible(ends)
-        self.ack.setText(MESSAGES["update_close" if kind == "failed" else "update_ok"])
+        self.ack.setText(MESSAGES["update_close" if kind in ("failed", "check_failed") else "update_ok"])
         self.update_button.setDefault(on_offer)
         self.ack.setDefault(ends)
         self._shown = state
@@ -212,20 +220,35 @@ class UpdateDialog(QDialog):
             self._focus_face()
         if changed and kind == "handover" and state.close_app and self._shown_at is not None:
             QTimer.singleShot(HANDOVER_MS, self.accept)
+        if on_offer and self._min_key == "update_short":
+            self._grow()
+
+    def _grow(self):
+        """Take the offer's minimum size; a dialog that grows keeps its centre and stays on screen."""
+        before = self.frameGeometry()
+        self._min_key = "update"
+        apply_min_size(self, self._min_key, wrap=True)
+        frame = self.frameGeometry()
+        if frame.size() == before.size():
+            return
+        frame.moveCenter(before.center())
+        area = self.screen().availableGeometry()
+        # the outer max wins on a screen too small for the frame, so the title bar stays reachable
+        self.move(max(area.left(), min(frame.left(), area.right() - frame.width() + 1)),
+                  max(area.top(), min(frame.top(), area.bottom() - frame.height() + 1)))
 
     def _render_text(self, state, values):
         kind = state.kind
-        explained = kind in EXPLAINED or kind == "unfinished"
-        self.explain.setText(MESSAGES["update_unfinished" if kind == "unfinished" else "update_offer_explain"]
-                             .format(**values) if explained else "")
-        self.explain.setVisible(explained)
+        self.explain.setText(MESSAGES[EXPLAIN_KEYS[kind]].format(**values) if kind in EXPLAIN_KEYS else "")
+        self.explain.setVisible(kind in EXPLAIN_KEYS)
         amount = state.message if kind == "downloading" else MESSAGES["update_closing"] if kind == "handover" else ""
         self.amount.setText(amount)
-        self.notice.setText(state.message if kind == "failed" else "")
-        self.notice.setVisible(kind == "failed")
+        failed = kind in ("failed", "check_failed")
+        self.notice.setText(state.message if failed else "")
+        self.notice.setVisible(failed)
 
     def _render_bar(self, state):
-        showing = state.kind in ("downloading", "handover")
+        showing = state.kind in ("checking", "downloading", "handover")
         self.bar.setVisible(showing)
         if state.kind == "handover" or state.progress is not None:
             self.bar.setRange(0, BAR_FULL)

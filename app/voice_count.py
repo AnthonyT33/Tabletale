@@ -2,7 +2,8 @@
 from app.messages import MESSAGES
 from core.speaker_count import split_offer
 
-SOURCE_KEYS = {"campaign": "voices_from_campaign", "resplit": "voices_from_resplit"}
+SOURCE_KEYS = {"campaign": "voices_from_campaign", "session": "voices_from_session",
+               "resplit": "voices_from_resplit"}
 
 
 def range_text(found, low, high):

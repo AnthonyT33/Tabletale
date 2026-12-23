@@ -1,16 +1,18 @@
 """All behaviour of the recording window, with no Qt: the view calls these methods and renders `tick`."""
 import math
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
+from app.child_log import failure_trace, ignore_error
 from app.messages import MESSAGES, TRACK_NAMES
+from app.notes_draft import NOTES_DEBOUNCE as NOTES_DEBOUNCE, CardNotes
 from app.paths import CampaignNameError, create_campaign, list_campaigns, pick_campaign
 from core.devices import DeviceError
-from core.session import TRACKS, find_unended_session, mark_ended, read_notes, save_notes
+from core.session import TRACKS, find_unended_session, mark_ended, save_notes
 
 METER_FLOOR_DB = -60.0
 METER_HOLD = 0.5  # seconds a level stays on the meter before it falls to 0
-NOTES_DEBOUNCE = 2.0  # seconds after the last edit before the notes are saved
 
 
 def meter_level(peak):
@@ -43,6 +45,7 @@ class ViewState:
     notes_title: str = ""
     notes: str = ""
     notes_epoch: int = 0
+    notes_status: str = ""
     setup_enabled: bool = True
     setup_note: str = ""
     resume_pending: bool = False
@@ -56,13 +59,21 @@ class RecordingViewModel:
     """`make_session(campaign_dir)` returns an unstarted RecordingSession-like object.
 
     While `blocked()` is true (processing runs) nothing can start, no campaign can be picked or made, and setup is off.
+    `clock` is the wall clock shown as the notes' saved time.
+    `on_stopped(folder, failed)` is told when a Stop finished a session; `failed` means a track stopped recording
+    early at some point since it started or resumed.
+    `on_error(area, kind, exit_code=None, trace=())` is told of each recording failure.
     """
 
-    def __init__(self, data_root, settings_dir, make_session, blocked=None):
+    def __init__(self, data_root, settings_dir, make_session, blocked=None, clock=datetime.now,
+                 on_stopped=None, on_error=ignore_error):
+        self._on_error = on_error
         self.data_root = data_root
         self.settings_dir = settings_dir
         self.make_session = make_session
         self._blocked = blocked or (lambda: False)
+        self._on_stopped = on_stopped or (lambda folder, failed: None)
+        self._track_failed = False
         self.selected = None
         self._session = None
         self._modal = None
@@ -70,12 +81,9 @@ class RecordingViewModel:
         self._silent = set()
         self._offered = None
         self._target = None
-        self._notes_folder = None
-        self._notes_text = ""
-        self._notes_dirty = False
-        self._notes_edited = 0.0
-        self._notes_epoch = 0
-        self._notes_failed = None
+        self._notes = CardNotes(lambda folder, text: save_notes(folder, text), clock)
+        self._unsaved_sessions = []
+        self._discard_notes = False
         found = list_campaigns(data_root)
         if len(found) == 1:
             self._select(found[0])
@@ -111,8 +119,7 @@ class RecordingViewModel:
         if target is not None:
             self._select(target)
             return
-        self._save_notes(None)
-        self._bind_notes(None, "")
+        self._leave_notes()
         self._target = None
         self.selected = None
 
@@ -164,40 +171,50 @@ class RecordingViewModel:
 
     def edit_notes(self, epoch, text, now):
         """Record an edit of the bound session's notes; edits from an older binding are dropped."""
-        if self._notes_folder is None or epoch != self._notes_epoch or text == self._notes_text:
-            return
-        self._notes_text = text
-        self._notes_dirty = True
-        self._notes_edited = now
+        if self._notes.bound is not None and epoch == self._notes.epoch:
+            self._notes.bound.edit(text, now)
+
+    def flush_notes(self, now):
+        """Save the bound notes at once if they are unsaved."""
+        self._notes.save(now)
+
+    def unsaved_notes(self, folder):
+        """The bound or held text for `folder` that is not on disk yet, else None."""
+        return self._notes.unsaved_text(folder)
+
+    def notes_saved(self, folder):
+        """Another editor saved this session's notes: its text replaces any this window had not saved."""
+        session = self._notes.forget(folder)
+        if session is not None:
+            self._open_notes(session)
 
     def sync_notes(self, folder):
-        """Reload the notes after another editor saved them; only for the session they are bound to."""
-        if self._notes_folder is None or Path(folder).resolve() != self._notes_folder.resolve():
+        """Save, then reload the notes before another editor opens them; only for the session they are bound to."""
+        if not self._notes.shows(folder):
             return
-        self._save_notes(self._notes_edited)
-        if self._notes_dirty:
-            return
-        session = self._notes_folder
-        try:
-            text = read_notes(session)
-        except (OSError, ValueError):
-            self._bind_notes(None, "")
-            self._messages.append(MESSAGES["notes_unreadable"].format(session=session.name))
-        else:
-            self._bind_notes(session, text)
+        self._notes.save()
+        if not self._notes.bound.unsaved:
+            self._open_notes(self._notes.bound.folder)
 
     def request_stop(self, now):
-        self._save_notes(now)
+        folder = self._stop(now)
+        if folder is not None:
+            self._on_stopped(folder, self._track_failed)
+
+    def _stop(self, now):
+        """Stop the bound recording; its folder when it was marked finished, else None."""
+        self._notes.save(now)
         session, self._session = self._session, None
         if session is None:
             return
         self._silent.clear()
         try:
             failures = session.stop()
-        except OSError:
-            self._messages.append(MESSAGES["not_finished"])
+        except OSError as exc:
+            self._fail("not_finished", exc)
             return
         self._add_failures(failures)
+        return session.session_dir
 
     def request_pause(self, now):
         """Pause the bound recording; only acts while it is recording."""
@@ -207,8 +224,8 @@ class RecordingViewModel:
         self._silent.clear()
         try:
             self._add_failures(session.pause())
-        except OSError:
-            self._messages.append(MESSAGES["pause_not_saved"])
+        except OSError as exc:
+            self._fail("pause_not_saved", exc)
 
     def request_unpause(self, now):
         """Continue the bound recording; only acts while it is paused, and a failure leaves it paused."""
@@ -218,28 +235,38 @@ class RecordingViewModel:
         self._messages = []
         try:
             session.unpause()
-        except Exception:
-            self._messages.append(MESSAGES["unpause_failed"])
+        except Exception as exc:
+            self._fail("unpause_failed", exc)
 
     def request_close(self, now):
         """True when the window can close now; otherwise a confirmation is asked first."""
-        if self._session is None:
-            self._save_notes(now)
+        if self._session is not None:
+            self._modal = "close_confirm"
+            return False
+        if self._discard_notes:
+            self._discard_notes = False
             return True
-        self._modal = "close_confirm"
+        self._unsaved_sessions = self._notes.save_all(now)
+        if not self._unsaved_sessions:
+            return True
+        self._modal = "notes_close_confirm"
         return False
 
     def answer_close(self, stop, now):
+        """Answer the close question being asked; True when the window can now be closed."""
+        if self._modal == "notes_close_confirm":
+            self._modal = None
+            self._discard_notes = stop
+            return stop
         if self._modal == "close_confirm":
             self._modal = None
         if not stop:
             return False
-        self.request_stop(now)
+        self._stop(now)
         return True
 
     def tick(self, now):
-        if self._notes_dirty and now - self._notes_edited >= NOTES_DEBOUNCE:
-            self._save_notes(now)
+        self._notes.tick(now)
         recording = self._session is not None
         paused = recording and self._session.state == "paused"
         blocked = self._blocked()
@@ -271,17 +298,13 @@ class RecordingViewModel:
             elapsed=format_elapsed(self._session.elapsed(now)) if recording else "",
             meters=meters,
             checks=checks,
-            banners=self._messages + self._notes_banner() + [
+            banners=self._messages + self._notes.banners() + [
                 MESSAGES[f"silent_{track}"] for track in TRACKS if track in self._silent],
             play_alarm=play_alarm,
             modal=self._modal,
             modal_text=self._modal_text(),
             devices=MESSAGES["devices"].format(**self._session.devices) if recording else "",
-            notes_enabled=self._notes_folder is not None,
-            notes_title=(MESSAGES["notes_for"].format(session=self._notes_folder.name)
-                         if self._notes_folder is not None else ""),
-            notes=self._notes_text,
-            notes_epoch=self._notes_epoch,
+            **self._notes.view(),
             setup_enabled=self.setup_allowed(),
             setup_note=(MESSAGES["setup_while_recording"] if recording else
                         MESSAGES["setup_while_processing"] if blocked else ""),
@@ -293,8 +316,7 @@ class RecordingViewModel:
 
     def _select(self, name):
         """Make `name` the campaign: leave the bound notes, drop any resume target and offer the crashed session."""
-        self._save_notes(None)
-        self._bind_notes(None, "")
+        self._leave_notes()
         self._target = None
         self.selected = name
         self._offered = find_unended_session(self.data_root / name)
@@ -304,30 +326,19 @@ class RecordingViewModel:
     def _modal_text(self):
         if self._modal == "resume":
             return MESSAGES["resume"].format(session=self._offered.name)
+        if self._modal == "notes_close_confirm":
+            return MESSAGES[self._modal].format(sessions=", ".join(self._unsaved_sessions))
         return MESSAGES[self._modal] if self._modal else ""
 
-    def _bind_notes(self, folder, text):
-        self._notes_epoch += 1
-        self._notes_folder = folder
-        self._notes_text = text
-        self._notes_dirty = False
+    def _leave_notes(self):
+        self._notes.save()
+        self._notes.leave()
 
-    def _save_notes(self, now):
-        if self._notes_folder is None or not self._notes_dirty:
-            return
+    def _open_notes(self, folder, text=None):
         try:
-            save_notes(self._notes_folder, self._notes_text)
-        except OSError:
-            self._notes_edited = now
-            self._notes_failed = self._notes_folder.name
-        else:
-            self._notes_dirty = False
-            self._notes_failed = None
-
-    def _notes_banner(self):
-        if self._notes_failed is None:
-            return []
-        return [MESSAGES["notes_failed"].format(session=self._notes_failed)]
+            self._notes.open(folder, text)
+        except (OSError, ValueError):
+            self._messages.append(MESSAGES["notes_unreadable"].format(session=folder.name))
 
     def _start(self, now):
         campaign_dir = self.data_root / self.selected
@@ -343,28 +354,29 @@ class RecordingViewModel:
         except DeviceError as exc:
             key = "open_failed_any" if exc.kind == "open_failed" and exc.device is None else exc.kind
             self._messages.append(MESSAGES[key].format(device=exc.device))
-        except OSError:
+            self._report(exc.kind, exc)
+        except OSError as exc:
             self._messages.append(MESSAGES["folder_failed"].format(path=campaign_dir))
-        except Exception:
-            self._messages.append(MESSAGES["start_failed"])
+            self._report("folder_failed", exc)
+        except Exception as exc:
+            self._fail("start_failed", exc)
         else:
             self._session = session
             self._target = None
-            self._save_notes(now)
-            self._bind_session_notes(session, target)
+            self._track_failed = False
+            self._notes.save(now)
+            self._open_notes(target or session.session_dir, "" if target is None else None)
 
-    def _bind_session_notes(self, session, target):
-        if target is None:
-            self._bind_notes(session.session_dir, "")
-            return
-        try:
-            text = read_notes(target)
-        except (OSError, ValueError):
-            self._bind_notes(None, "")
-            self._messages.append(MESSAGES["notes_unreadable"].format(session=target.name))
-        else:
-            self._bind_notes(target, text)
+    def _report(self, kind, exc):
+        self._on_error("recording", kind, trace=failure_trace(exc))
+
+    def _fail(self, key, exc):
+        """Show the banner `key` and report the failure under the same name."""
+        self._messages.append(MESSAGES[key])
+        self._report(key, exc)
 
     def _add_failures(self, failures):
         for kind, track in failures:
+            self._track_failed = True
             self._messages.append(MESSAGES[kind].format(track=TRACK_NAMES[track]))
+            self._on_error("recording", f"{kind}_{track}")

@@ -99,7 +99,7 @@ Each step has an explanation, a button that opens the exact page, and a **Check*
 The wizard can be rerun from Settings, and each step can be done on its own (for example, replacing the token).
 
 ### M3: Processing + naming + AI hand-off
-- "Process now" button, with an "auto-process when I stop recording" setting. Progress bar per stage (mic, game, speakers). Resumes if interrupted. Optional "shut down PC when done".
+- "Process now" button, with an "auto-process when I stop recording" setting. Progress bar per stage (mic, game, speakers). Resumes if interrupted.
 - **Naming screen** (replaces editing `speakers.json`):
   - a card per detected voice with ▶ clip, talk time, and the auto-matched name with confidence
   - name dropdown from campaign players, plus "New…", "Music / noise", and "Same as…" (merge)
@@ -126,7 +126,7 @@ The wizard can be rerun from Settings, and each step can be done on its own (for
   - Update now downloads that release's installer, checks it against a SHA-256 published with the release, and runs it once the app has closed. Campaign data is never touched.
   - Disabled while recording or processing.
   - **Built:** the app checks at startup, in the background, with one anonymous request that sends nothing about the user (owner decision 2026-12-18: on, replacing "off by default"). A newer release opens a prompt with its notes and Update, Remind me later and Don't remind me again for this release. Update downloads and verifies the installer, runs it silently, closes the app and reopens it; a one-time popup then shows the notes. A failed check shows nothing. The prompt opens only when the app is idle.
-  - **Still waits:** the manual "Check for updates" menu entry, and a switch to turn the startup check off.
+  - The Setup menu has a manual "Check for updates" entry and a switch that turns the startup check off.
   - Plain-language errors for no internet, GitHub unreachable, and a checksum mismatch (do not install).
 
 ### M5: Beta with another DM

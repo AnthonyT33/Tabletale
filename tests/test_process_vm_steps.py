@@ -41,7 +41,8 @@ def test_stage_progress_skipped_and_voices_events_never_change_the_step_or_end_b
     h.runner.feed(step("find_speakers"))
     h.tick()
     events = [stage("speakers", "started"), progress("game", 1, 2), {"type": "skipped", "file": "x.flac"},
-              {"type": "voices", "found": 2, "min": 3, "max": 4, "notes": 0}, stage("speakers", "done")]
+              {"type": "voices", "found": 2, "min": 3, "max": 4, "notes": 0, "players": 3},
+              stage("speakers", "done")]
     if across_ticks:
         for event in events:
             h.runner.feed(event)

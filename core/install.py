@@ -29,15 +29,21 @@ def failure_kind(output):
     return "install_failed"
 
 
-def run_install(installer):
+def ignore_failure(exc, exit_code=None):
+    """The `on_failure` of a caller that does not want the cause."""
+
+
+def run_install(installer, on_failure=ignore_failure):
     """Run the installer once; returns "install_done" or the message key for why it failed."""
     try:
         returncode, output = installer.run()
-    except Exception:
+    except Exception as exc:
+        on_failure(exc)
         return "install_failed"
     if returncode == 0:
         importlib.invalidate_caches()
         return "install_done"
+    on_failure(None, exit_code=returncode)
     return failure_kind(output)
 
 

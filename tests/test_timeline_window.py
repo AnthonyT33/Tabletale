@@ -156,3 +156,15 @@ def test_clip_at_on_a_merged_one_entry_per_track_manifest_reads_each_track_once_
     expected = np.clip((k / 1e9).astype(np.float32) + (k / 2e9).astype(np.float32), -1.0, 1.0)
     assert out.dtype == np.float32
     assert np.array_equal(out, expected.astype(np.float32))
+
+
+def test_a_clip_of_the_mic_alone_never_reads_the_table_and_is_none_without_readable_mic_audio():
+    from core.timeline import clip_at
+    reader = Reader({**VALUES, "mic/chunk_00000.flac": 0.125, "table/chunk_00000.flac": 0.25})
+
+    out = clip_at(wf_manifest(), 0.1, 0.25, reader, tracks=("mic",))
+
+    assert np.array_equal(out, np.full(4000, 0.125, np.float32))
+    assert reader.asked == ["mic/chunk_00000.flac"]
+    broken = Reader(fail={"mic/chunk_00000.flac"})
+    assert clip_at(wf_manifest(), 0.1, 0.25, broken, tracks=("mic",)) is None

@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+from app.child_log import failure_lines, failure_trace
 from app.child_stdin import watch_stdin
 from core.importer import AvDecoder, ImportCancelled, ImportFailed, import_recording
 from core.recorder import FlacEncoder
@@ -57,7 +58,7 @@ def main(argv, deps):
     """Run one import and return the exit code: 0 after a `done` line, else 1.
 
     Lines: progress (done, total seconds; total 0 when unknown), then exactly one last line:
-    done (folder), cancelled, or error (kind, file: the 0-based file index or null). No message text is
+    done (folder), cancelled, or error (kind, file: the 0-based file index or null, trace). No message text is
     sent; engine output goes to stderr.
     """
     def emit(event):
@@ -71,11 +72,12 @@ def main(argv, deps):
         except ImportCancelled:
             terminal = {"type": "cancelled"}
         except ImportFailed as e:
-            terminal = {"type": "error", "kind": e.kind, "file": e.file}
+            terminal = {"type": "error", "kind": e.kind, "file": e.file, "trace": failure_trace(e)}
         except _Failed as e:
-            terminal = {"type": "error", "kind": e.kind, "file": None}
-        except Exception:
-            terminal = {"type": "error", "kind": "failed", "file": None}
+            terminal = {"type": "error", "kind": e.kind, "file": None, "trace": failure_trace(e)}
+        except Exception as e:
+            print("\n".join(failure_lines(e)), file=sys.stderr)
+            terminal = {"type": "error", "kind": "failed", "file": None, "trace": failure_trace(e)}
         emit(terminal)
     finally:
         sys.stdout = real_stdout

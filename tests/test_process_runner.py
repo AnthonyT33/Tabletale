@@ -1,4 +1,6 @@
+import io
 import json
+import os
 import queue
 import subprocess
 import sys
@@ -63,9 +65,29 @@ class FakeStdin:
         self.ops.append(("close",))
 
 
+class FakeStderr(io.TextIOWrapper):
+    """A real pipe read end that stays open until `eof()`; `closes` counts the reader's close calls."""
+
+    def __init__(self):
+        read_fd, write_fd = os.pipe()
+        super().__init__(io.BufferedReader(io.FileIO(read_fd, "rb")), encoding="utf-8", errors="replace")
+        self.writer = os.fdopen(write_fd, "wb", buffering=0)
+        self.closes = 0
+
+    def feed(self, text):
+        self.writer.write(text.encode("utf-8"))
+
+    def eof(self):
+        self.writer.close()
+
+    def close(self):
+        self.closes += 1
+        super().close()
+
+
 class FakeProc:
     def __init__(self):
-        self.stdin, self.stdout = FakeStdin(), FakeStdout()
+        self.stdin, self.stdout, self.stderr = FakeStdin(), FakeStdout(), FakeStderr()
         self.returncode = None
         self.kills = 0
         self.kill_error = None
@@ -113,6 +135,7 @@ def release_reader_threads():
     while SPAWNED:
         proc = SPAWNED.pop()
         proc.stdout.eof()
+        proc.stderr.eof()
         proc.exit(0)
 
 

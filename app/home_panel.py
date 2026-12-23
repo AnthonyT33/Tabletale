@@ -32,7 +32,8 @@ class HomeDelegate(EntriesDelegate):
 
 
 class HomePanel(QWidget):
-    def __init__(self, vm):
+    def __init__(self, vm, footer=None):
+        """`footer` is a row about the app (with a `button`), kept at the bottom of the page under the card."""
         super().__init__()
         self.vm = vm
         self.message = make_label("empty")
@@ -50,8 +51,11 @@ class HomePanel(QWidget):
         stack = QVBoxLayout(column)
         stack.setContentsMargins(0, 0, 0, 0)
         set_spacing(stack, gap="md")
-        stack.addWidget(self.message, 0, Qt.AlignmentFlag.AlignTop)
+        stack.addWidget(self.message, 1, Qt.AlignmentFlag.AlignTop)
         stack.addWidget(self.card, 1)
+        if footer is not None:
+            stack.addWidget(footer)
+            self.setTabOrder(self.lines, footer.button)
         row = QHBoxLayout(self)
         set_spacing(row, ("md", "sm"))
         row.addStretch(1)

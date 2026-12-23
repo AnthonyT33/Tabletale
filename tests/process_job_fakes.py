@@ -189,8 +189,12 @@ class Job:
         from app.process_job import main
         return main(self.argv() if argv is None else argv, self.deps)
 
-    def events(self):
+    def raw_events(self):
         return [json.loads(line) for line in self.out.getvalue().splitlines()]
+
+    def events(self):
+        """The protocol lines without an error line's `trace`, whose line numbers no test should pin."""
+        return [{k: v for k, v in event.items() if k != "trace"} for event in self.raw_events()]
 
     def close(self):
         self.pipe.close_write()

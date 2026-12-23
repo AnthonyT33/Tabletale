@@ -6,6 +6,7 @@ from app.naming_characters import (MUSIC, NAME, OWN, SAME, UNNAMED, card_pairs, 
                                    hint_texts, loaded_character, read_typed, reset_character, unplayed_character)
 from app.naming_files import (NamingUnavailable, clip_available, clip_paths,  # noqa: F401  (re-exported)
                               load_session, load_voiceprints, party_names, people_or_notice)
+from app.naming_mic import ClipNotCut, NoMic
 from app.naming_names import fold_name, typed_entry, use_name
 from app.naming_playback import CardClips
 from app.resplit_vm import ResplitViewModel
@@ -40,6 +41,7 @@ class NamingState:
     title: str = ""
     intro: str = ""
     cards: list = field(default_factory=list)
+    mic: CardState = None
     names: list = field(default_factory=list)
     notice: str = ""
     modal: str = None
@@ -57,9 +59,10 @@ class NamingState:
 class NamingViewModel:
     """`on_saved(session_dir)` is called once after the names are written; `player` has `play(path)` returning
     success, `stop()`, `playing()` and `close()`. `on_split(session_dir, count)` is called once when a Split further
-    is confirmed; without it nothing is offered."""
+    is confirmed; without it nothing is offered. `mic` is the microphone's `MicTrack`, or None for no card."""
 
-    def __init__(self, session_dir, campaign_dir, *, on_saved, player, same_player=(), on_split=None):
+    def __init__(self, session_dir, campaign_dir, *, on_saved, player, same_player=(), on_split=None,
+                 mic=None):
         self._session = session_dir
         self._on_saved = on_saved
         self._on_split = on_split
@@ -72,10 +75,12 @@ class NamingViewModel:
         players = [k for k, v in self._voiceprints.items() if voice_identity(v) is None]
         merged = [*party_names(campaign_dir), *sorted(players, key=str.casefold), *loaded_names]
         self._names = list(dict.fromkeys(merged))
+        self._mic = mic or NoMic()
+        self._mic.join(self._names)
         self._characters = [loaded_character(self._people, self._speakers[k]) for k in self._keys]
         self._character = list(self._characters)
         self._choices = [self._initial_choice(name) for name in self._loaded]
-        self._clips = CardClips(player, [clip_paths(session_dir, k) for k in self._keys])
+        self._clips = CardClips(player, [*(clip_paths(session_dir, k) for k in self._keys), self._mic.clips])
         self._hints = hint_texts(self._speakers, same_player)
         run = read_speaker_run(session_dir)
         self._offer = naming_offer(run, self._speakers, on_split is not None)
@@ -141,19 +146,24 @@ class NamingViewModel:
         row = self._speakers[self._keys[i]]
         pairs = self._character_pairs(i)
         options, selected = character_box(pairs, self._character[i])
-        playing = self._clips.playing(i)
         return CardState(
             title=self._title(i), talk=MESSAGES["naming_talk"].format(minutes=f"{row['talk_minutes']:.1f}"),
-            match=self._match(i), clip_available=self._clips.available(i), options=self._options(i),
+            match=self._match(i), options=self._options(i),
             selected=self._selected(i), character_options=options, character_selected=selected,
-            character_enabled=bool(pairs), character_names=options[1:], playing=playing,
-            play_text=MESSAGES["naming_stop" if playing else "naming_play"], hint=self._hints[i],
-            clip_text=self._clips.clip_text(i))
+            character_enabled=bool(pairs), character_names=options[1:], hint=self._hints[i],
+            **self._play_fields(i))
+
+    def _play_fields(self, i):
+        playing = self._clips.playing(i)
+        return {"clip_available": self._clips.available(i), "playing": playing,
+                "play_text": MESSAGES["naming_stop" if playing else "naming_play"],
+                "clip_text": self._clips.clip_text(i)}
 
     def state(self):
         return NamingState(
             title=MESSAGES["naming_title"].format(session=self._session.name),
             intro=MESSAGES["naming_intro"], cards=[self._card(i) for i in range(len(self._keys))],
+            mic=self._mic.card(CardState, self._names, self._play_fields(len(self._keys))),
             names=list(self._names), notice=self._notice, modal=self._modal, modal_text=self._modal_text,
             finished=self._finished, voices=self._voices, voices_alert=self._voices_alert,
             engine_notes=self._engine_notes, sample=self._sample, sample_alert=self._sample_alert,
@@ -177,6 +187,11 @@ class NamingViewModel:
         self._character[i] = reset_character(self._choices[i], choice, self._loaded[i], self._characters[i],
                                              self._character[i], self._people, self._voiceprints)
         self._choices[i] = choice
+
+    @staticmethod
+    def _check_name_text(text):
+        if not isinstance(text, str):
+            raise ValueError(f"name must be text, not {type(text).__name__}")
 
     @staticmethod
     def _check_option(k, count, i):
@@ -239,8 +254,7 @@ class NamingViewModel:
     def type_name(self, i, text):
         """Accept a name typed into card `i`: a listed option or name is picked, anything else is a new player."""
         self._check_card(i)
-        if not isinstance(text, str):
-            raise ValueError(f"name must be text, not {type(text).__name__}")
+        self._check_name_text(text)
         if not self._begin():
             return
         action, value = typed_entry(text, self._options(i), len(self._names) + 1)
@@ -250,6 +264,22 @@ class NamingViewModel:
             self.choose(i, value)
         elif action == "name":
             self._set_choice(i, (NAME, use_name(self._names, value)))
+
+    def choose_mic(self, k):
+        self._mic.check()
+        self._check_option(k, len(self._names), "mic")
+        if self._begin():
+            self._mic.name = self._names[k]
+
+    def type_mic(self, text):
+        self._mic.check()
+        self._check_name_text(text)
+        if self._begin():
+            self._notice = self._mic.type_name(self._names, text)
+
+    def play_mic(self):
+        self._mic.check()
+        self._play_slot(len(self._keys), self._mic.clip_file)
 
     def _rows_to_write(self):
         rows = {}
@@ -293,6 +323,7 @@ class NamingViewModel:
         if not yes:
             return
         try:
+            self._mic.save()
             atomic_write_json(self._session / "speakers.json", self._rows_to_write())
         except OSError:
             self._notice = MESSAGES["naming_save_write_failed"].format(folder=self._session)
@@ -301,8 +332,9 @@ class NamingViewModel:
         self._finished = True
 
     def _changed(self):
-        return any((self._resolved(i), *self._resolved_character(i)) != (self._loaded[i], *self._characters[i])
-                   for i in range(len(self._keys)))
+        return self._mic.unsaved() or any(
+            (self._resolved(i), *self._resolved_character(i)) != (self._loaded[i], *self._characters[i])
+            for i in range(len(self._keys)))
 
     def request_close(self):
         """True when the dialog can close now; otherwise a discard confirmation is asked first."""
@@ -335,8 +367,14 @@ class NamingViewModel:
     def play(self, i):
         """Play card `i`'s next clip, or stop it when it is the one playing; one clip plays at a time."""
         self._check_card(i)
-        if self._begin() and not self._clips.toggle(i):
-            self._notice = MESSAGES["naming_clip_failed"]
+        self._play_slot(i)
+
+    def _play_slot(self, i, fetch=None):
+        try:
+            if self._begin() and not self._clips.toggle(i, fetch):
+                self._notice = MESSAGES["naming_clip_failed"]
+        except ClipNotCut:
+            self._notice = MESSAGES["naming_mic_clip_failed"]
 
     def tick(self):
         """Poll the player; True when a finished clip changed what the cards show."""

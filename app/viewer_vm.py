@@ -1,17 +1,13 @@
 """All behaviour of the transcript viewer, with no Qt: the view calls these methods and renders `state`."""
 import json
-import math
-import os
 from dataclasses import dataclass
 
 from app.messages import MESSAGES
+from app.session_clips import CLIPS_DIR, audio_deleted, is_cut, is_number, load_manifest, read_clip, write_clip_file
 from core.handoff import fmt_ts
-from core.session import TRACKS
-from core.timeline import clip_at
 
 CLIP_SECONDS = 20.0
 CLIP_LEAD_SECONDS = 1.0
-CLIPS_DIR = "clips"
 
 
 class ViewerUnavailable(Exception):
@@ -36,12 +32,8 @@ class ViewerState:
     notice: str = ""
 
 
-def _number(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-
-
 def _valid_row(row):
-    return (isinstance(row, dict) and _number(row.get("start")) and isinstance(row.get("speaker"), str)
+    return (isinstance(row, dict) and is_number(row.get("start")) and isinstance(row.get("speaker"), str)
             and isinstance(row.get("text"), str))
 
 
@@ -55,35 +47,6 @@ def _load_rows(session_dir):
     return rows
 
 
-def _valid_entry(entry):
-    return (isinstance(entry, dict) and isinstance(entry.get("file"), str) and _number(entry.get("start"))
-            and _number(entry.get("duration")))
-
-
-def _load_manifest(session_dir):
-    """The session manifest, or None when it cannot be used to cut audio."""
-    try:
-        manifest = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    chunks = manifest.get("chunks") if isinstance(manifest, dict) else None
-    if not isinstance(chunks, dict):
-        return None
-    for track in TRACKS:
-        entries = chunks.get(track)
-        if not isinstance(entries, list) or not all(_valid_entry(e) for e in entries):
-            return None
-    return manifest
-
-
-def _audio_deleted(session_dir):
-    try:
-        manifest = json.loads((session_dir / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    return isinstance(manifest, dict) and manifest.get("raw_audio") == "deleted"
-
-
 class TranscriptViewModel:
     """`play_clip(path)` returns success; `read_range(path, first, count)` decodes some frames of a file;
     `write_clip(path, samples)` saves a WAV."""
@@ -94,8 +57,8 @@ class TranscriptViewModel:
         self._read_range = read_range
         self._write_clip = write_clip
         rows = _load_rows(session_dir)
-        self._manifest = _load_manifest(session_dir)
-        self._deleted = _audio_deleted(session_dir)
+        self._manifest = load_manifest(session_dir)
+        self._deleted = audio_deleted(session_dir)
         self._starts = [r["start"] for r in rows]
         self._lines = tuple(MESSAGES["viewer_line"].format(time=fmt_ts(r["start"]), speaker=r["speaker"],
                                                            text=r["text"]) for r in rows)
@@ -149,7 +112,7 @@ class TranscriptViewModel:
             return
         start = max(0.0, self._starts[i] - CLIP_LEAD_SECONDS)
         path = self._session / CLIPS_DIR / f"line_{round(start * 1000):09d}_{round(CLIP_SECONDS * 1000)}.wav"
-        if not (path.is_file() and not path.is_symlink()) and not self._cut(path, start):
+        if not is_cut(path) and not self._cut(path, start):
             return
         try:
             played = self._play_clip(path)
@@ -160,22 +123,11 @@ class TranscriptViewModel:
 
     def _cut(self, path, start):
         """Write the clip at `path`; False (with the reason in the notice) when it could not be made."""
-        samples = clip_at(self._manifest, start, CLIP_SECONDS,
-                          lambda e, first, count: self._read_range(self._session / e["file"], first, count))
+        samples = read_clip(self._session, self._manifest, start, CLIP_SECONDS, self._read_range)
         if samples is None:
             self._notice = MESSAGES["viewer_audio_missing"]
             return False
-        part = path.with_suffix(".part.wav")
-        try:
-            path.parent.mkdir(exist_ok=True)
-            part.unlink(missing_ok=True)
-            self._write_clip(part, samples)
-            os.replace(part, path)
-        except (OSError, RuntimeError):
+        if not write_clip_file(path, samples, self._write_clip):
             self._notice = MESSAGES["viewer_clip_failed"].format(folder=str(path.parent))
-            try:
-                part.unlink(missing_ok=True)
-            except OSError:
-                pass
             return False
         return True

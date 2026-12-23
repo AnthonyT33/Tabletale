@@ -2,10 +2,14 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.auto_process import AUTO_PROCESS, DONE_CHIME, SavedSwitches, handed_over
+from app.child_log import failure_trace, ignore_error
 from app.done_chime import DoneChime
 from app.messages import MESSAGES
 from app.naming_vm import NamingUnavailable
-from app.process_outcomes import OUTCOMES, resplit_tip, running_text, step_text
+from app.players_box import NoPlayers
+from app.process_outcomes import (OUTCOMES, LogAction, report_failure, resplit_tip, running_text, step_text,
+                                  waiting_text)
 from app.process_rows import (count_unprocessed, selection_after_filter, selection_after_refresh,
                               shown_indices)
 from app.process_run import (BAR_FULL, CANCEL_GRACE, Run as _Run, run_left_text, settle_bars,  # noqa: F401
@@ -47,6 +51,12 @@ class ProcessState:
     stalled: bool = False
     run_left: str = ""
     done_chime: bool = False
+    auto_process: bool = False
+    log_shown: bool = False
+    log_tip: str = ""
+    players: str = ""
+    players_enabled: bool = False
+    players_tip: str = ""
 
 
 class ProcessViewModel:
@@ -60,12 +70,17 @@ class ProcessViewModel:
     `make_reclaim(session_dir, on_done)` returns a ReclaimViewModel and `make_share(session_dir)` a ShareViewModel;
     `make_resplit(session_dir, on_start)` returns a ResplitViewModel;
     `sizes` measures disk use (`request`, `poll`, `size_of`, `campaign_text`);
-    `chime` plays the done sound (`play`, `playing`, `close`).
+    `players` holds the rules of the players-this-session box (a PlayersBox);
+    `chime` plays the done sound (`play`, `playing`, `close`);
+    `open_file(path)` opens a file in the PC's default app and returns whether it could;
+    `on_error(area, kind, exit_code=None, trace=())` is told of each run that failed.
     """
 
     def __init__(self, settings_dir, make_runner, campaign_dir, recording, make_naming=None, make_viewer=None,
                  make_handoff=None, on_finished=None, make_import=None, sizes=None, make_reclaim=None,
-                 make_share=None, make_resplit=None, chime=None):
+                 make_share=None, make_resplit=None, chime=None, open_file=None, players=NoPlayers(),
+                 on_error=ignore_error):
+        self._on_error = on_error
         self.settings_dir = settings_dir
         self._make_naming = make_naming
         self._make_viewer = make_viewer
@@ -76,7 +91,10 @@ class ProcessViewModel:
         self._make_reclaim = make_reclaim
         self._make_share = make_share
         self._make_resplit = make_resplit
-        self._chime = DoneChime(chime, settings_dir)
+        self._players = players
+        self._chime = DoneChime(chime)
+        self._switches = SavedSwitches(settings_dir)
+        self._log = LogAction(open_file)
         self._make_runner = make_runner
         self._campaign_dir = campaign_dir
         self._recording = recording
@@ -125,13 +143,13 @@ class ProcessViewModel:
         return (not self.running() and not self._recording() and self._campaign is not None
                 and self._selected_status() == "done" and self._modal is None)
 
-    def _can_import(self):
+    def _idle(self):
         return (not self.running() and not self._recording() and self._campaign is not None
                 and self._modal is None)
 
     def open_import(self):
         """The import view-model for this campaign, or None when importing is not offered right now."""
-        if self._make_import is None or not self._can_import():
+        if self._make_import is None or not self._idle():
             return None
         return self._make_import(self._campaign, on_imported=self.imported)
 
@@ -149,6 +167,21 @@ class ProcessViewModel:
                 self._outcome = MESSAGES["import_done"].format(session=folder.name)
                 return
 
+    def recording_stopped(self, folder, failed):
+        """Select the session just recorded and process it, when that switch is on."""
+        if self.running() or not self._switches.on[AUTO_PROCESS]:
+            return
+        found = handed_over(self._campaign, folder, failed)
+        if found is None:
+            return
+        session, problem = found
+        self._refresh()
+        self._selected = [path for path, _ in self._listing].index(session)
+        if problem:
+            self._outcome = MESSAGES[problem].format(session=session.name)
+            return
+        self._launch(session, "process", automatic=True)
+
     def start(self):
         if not self._can_process():
             return
@@ -164,17 +197,18 @@ class ProcessViewModel:
             self._refresh()
         self._launch(session, "process")
 
-    def _launch(self, session, mode, resplit=None):
+    def _launch(self, session, mode, resplit=None, automatic=False):
         runner = self._make_runner()
         self._outcome = None
         self._bars = _zero_bars()
         extra = {"relabel": {"relabel": True}, "resplit": {"resplit": resplit}}.get(mode, {})
         try:
             runner.start(session, self.settings_dir, **extra)
-        except OSError:
+        except OSError as exc:
             self._outcome = MESSAGES["process_start_failed"]
+            self._on_error(mode, "start_failed", trace=failure_trace(exc))
             return
-        self._run = _Run(runner, session, mode)
+        self._run = _Run(runner, session, mode, automatic)
 
     def open_naming(self):
         """The naming view-model for the selected session, or None (with the reason in the status)."""
@@ -209,6 +243,14 @@ class ProcessViewModel:
         """The Re-split speakers view-model for the selected session, or None."""
         return self._open(self._make_resplit, (), self._start_resplit)
 
+    def open_pending_resplit(self):
+        """The Re-split view-model when the session's players number has not been used yet and Re-split is offered."""
+        return self._players.when_pending(self._listing, self._selected, self.open_resplit)
+
+    def set_players(self, text):
+        """Take the typed players number; False when it was refused or could not be saved."""
+        return self._players.take(self._listing, self._selected, self._idle(), text)
+
     def _start_resplit(self, session_dir, count):
         if self.running() or self._recording():
             self._outcome = MESSAGES["resplit_not_started"]
@@ -228,10 +270,17 @@ class ProcessViewModel:
         if self._run is not None:
             self._run.cancel(now)
 
+    def open_log(self):
+        """Open the log the button offers as of the latest tick; does nothing when none is on offer."""
+        self._log.open()
+
     def set_done_chime(self, on):
-        """Save the done-chime switch; a failed save keeps the old value and, while idle, says so in the status."""
-        saved = self._chime.save(on)
-        self._outcome = self._chime.outcome_after_save(saved, self._outcome, self.running())
+        """Save the done-chime switch; a failed save keeps the old value and says so unless a run is going."""
+        self._outcome = self._switches.save(DONE_CHIME, on, self._outcome, self.running())
+
+    def set_auto_process(self, on):
+        """Save the process-on-stop switch, with the same failed-save rule as the done chime."""
+        self._outcome = self._switches.save(AUTO_PROCESS, on, self._outcome, self.running())
 
     def request_close(self):
         """True when the window can close now; otherwise a confirmation is asked first."""
@@ -269,8 +318,11 @@ class ProcessViewModel:
         run, self._run = self._run, None
         terminal = run.terminal
         self._bars = settle_bars(self._bars, terminal is not None and terminal["type"] == "done")
+        run.exit_code = run.runner.exit_code()
         self._outcome = OUTCOMES[run.mode](run, terminal)
-        self._chime.run_ended(run)
+        self._log.ended(run, terminal, self._outcome)
+        report_failure(self._on_error, run.mode, run, terminal)
+        self._chime.run_ended(run, self._switches.on[DONE_CHIME])
 
     def _refresh_if_needed(self, run_finished):
         campaign = self._campaign_dir()
@@ -307,15 +359,8 @@ class ProcessViewModel:
             if stalled_minutes is not None:
                 return MESSAGES["process_stalled"].format(minutes=stalled_minutes)
             return running_text(self._run)
-        if self._recording():
-            return MESSAGES["process_while_recording"]
-        if self._outcome is not None:
-            return self._outcome
-        if not self._listing:
-            return MESSAGES["process_no_sessions"]
-        if self._only and not self._shown():
-            return MESSAGES["process_all_processed"]
-        return MESSAGES["process_unended"] if self._selected_status() == "unended" else ""
+        return waiting_text(self._recording(), self._outcome, bool(self._listing),
+                            self._only and not self._shown(), self._selected_status())
 
     def _state(self, now):
         run = self._run
@@ -323,6 +368,8 @@ class ProcessViewModel:
         minutes = None if run is None or stopping else run.tracker.stall_minutes(now)
         status = self._selected_status()
         shown = self._shown()
+        self._log.update(run, minutes is not None, self._outcome, self._recording())
+        players = self._players.view(self._listing, self._selected, self._idle())
         return ProcessState(
             sessions=[self._row_text(i) for i in shown],
             selected=shown.index(self._selected) if self._selected >= 0 else -1,
@@ -334,13 +381,13 @@ class ProcessViewModel:
             handoff_enabled=self._can_name(),
             cancel_enabled=self._run is not None and self._run.cancel_at is None,
             bars=dict(self._bars),
-            status=self._status(minutes),
+            status=self._log.annotate(self._players.status(self._status(minutes))),
             modal=self._modal,
             modal_text=MESSAGES[self._modal] if self._modal else "",
             marks=[self._listing[i][1] for i in shown],
             unprocessed_only=self._only,
             unprocessed_label=MESSAGES["process_unprocessed_only"].format(count=count_unprocessed(self._listing)),
-            import_enabled=self._can_import(),
+            import_enabled=self._idle(),
             campaign_size=self._sizes.campaign_text() if self._sizes is not None else "",
             reclaim_enabled=self._make_reclaim is not None and self._can_name(),
             share_enabled=self._make_share is not None and self._can_name(),
@@ -349,4 +396,6 @@ class ProcessViewModel:
             busy=self.running(), step=step_text(run) if run is not None else "",
             step_detail=run.tracker.detail(now, with_left=minutes is None and not stopping) if run is not None else "",
             stalled=minutes is not None,
-            run_left=run_left_text(run, now), done_chime=self._chime.on)
+            run_left=run_left_text(run, now), done_chime=self._switches.on[DONE_CHIME],
+            auto_process=self._switches.on[AUTO_PROCESS],
+            log_shown=self._log.shown, log_tip=self._log.tip, **players)

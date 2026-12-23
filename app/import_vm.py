@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from app.child_log import failure_trace, ignore_error, import_log_path
 from app.messages import MESSAGES
 from app.paths import CampaignNameError, check_campaign_name
+from app.process_outcomes import report_failure
 from core.session import SESSIONS_DIR
 
 IMPORT_EXTENSIONS = (".m4a", ".mp3", ".wav", ".flac", ".ogg", ".aac", ".opus", ".wma", ".aiff", ".mkv", ".mp4",
@@ -94,11 +96,13 @@ class ImportViewModel:
     `mtime(path)` is the file's modified time; `local_time(epoch)` and `epoch_of(naive_local_datetime)` convert
     between an epoch and the local clock; `clock()` is now. `duration(path)` returns a file's length in seconds
     or None (it may raise) and runs through `submit(fn)`, which returns a future with `done()` and `result()`.
+    `on_error(area, kind, exit_code=None, trace=())` is told of each import that failed.
     """
 
     def __init__(self, campaign_dir, make_runner, on_imported, *, mtime=os.path.getmtime,
                  local_time=datetime.fromtimestamp, duration=_no_duration, submit=_Done, clock=time.time,
-                 epoch_of=datetime.timestamp, is_dir=os.path.isdir):
+                 epoch_of=datetime.timestamp, is_dir=os.path.isdir, on_error=ignore_error):
+        self._on_error = on_error
         self._campaign_dir = Path(campaign_dir)
         self._make_runner = make_runner
         self._on_imported = on_imported
@@ -253,9 +257,11 @@ class ImportViewModel:
             return
         runner = self._make_runner()
         try:
-            runner.start_args([str(self._campaign_dir), name, repr(float(epoch)), *self._files])
-        except OSError:
+            runner.start_args([str(self._campaign_dir), name, repr(float(epoch)), *self._files],
+                              log_path=import_log_path(self._campaign_dir))
+        except OSError as exc:
             self._status = MESSAGES["import_start_failed"]
+            self._on_error("import", "start_failed", trace=failure_trace(exc))
             return
         self._status = ""
         self._run = _Run(runner)
@@ -302,8 +308,9 @@ class ImportViewModel:
             run.terminal = run.terminal or event
 
     def _finish(self):
-        terminal = self._run.terminal
-        self._run = None
+        run, self._run = self._run, None
+        terminal = run.terminal
+        report_failure(self._on_error, "import", run, terminal)
         if terminal is not None and terminal["type"] == "done":
             self._status = ""
             self._close_now = True

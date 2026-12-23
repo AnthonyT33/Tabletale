@@ -121,8 +121,8 @@ def test_files_section_ships_exactly_the_app_python_and_six_root_files_without_c
     app_dir = REPO / "app"
     needed = sorted((app_dir / "assets" / "fonts").glob("*.ttf"))
     assert needed
-    needed += [app_dir / "assets" / "images" / "chevron-down.png", app_dir / "paste_guides.toml",
-               app_dir / "assets" / "sounds" / "done-chime.wav"]
+    needed += [app_dir / "assets" / "images" / "chevron-down.png", app_dir / "assets" / "images" / "check.png",
+               app_dir / "paste_guides.toml", app_dir / "assets" / "sounds" / "done-chime.wav"]
     patterns = [p.strip() for p in by_dest["{app}\\app"].get("excludes", "").split(",") if p.strip()]
     for path in needed:
         assert path.is_file()
@@ -150,15 +150,29 @@ def test_install_delete_clears_only_the_three_replaceable_folders_never_the_venv
         assert item["name"] != "{app}"
 
 
-def test_start_menu_icon_and_post_install_run_launch_the_bootstrap_with_pythonw():
-    parsed = sections(read_text())
-    icons = entries(parsed, "icons")
+def icons_by_name():
+    icons = entries(sections(read_text()), "icons")
+    assert sorted(i["name"] for i in icons) == ["{autodesktop}\\Tabletale", "{autoprograms}\\Tabletale"]
+    by_name = {i["name"]: i for i in icons}
+    return by_name["{autoprograms}\\Tabletale"], by_name["{autodesktop}\\Tabletale"]
 
-    assert len(icons) == 1
-    assert icons[0]["name"] == "{autoprograms}\\Tabletale"
-    assert {k: icons[0].get(k) for k in LAUNCH} == LAUNCH
-    assert "desktop" not in icons[0]["name"].lower()
-    assert "tasks" not in parsed
+
+def test_start_menu_desktop_and_post_install_entries_launch_the_bootstrap_with_pythonw():
+    parsed = sections(read_text())
+    start_menu, desktop = icons_by_name()
+
+    assert {k: start_menu.get(k) for k in LAUNCH} == LAUNCH
+    assert "tasks" not in start_menu and "check" not in start_menu
+    # "not FromApp": an update started by the app must not bring back a shortcut the user deleted
+    assert desktop == {**start_menu, "name": "{autodesktop}\\Tabletale", "tasks": "desktopicon",
+                       "check": "not FromApp"}
+
+    tasks = entries(parsed, "tasks")
+    assert len(tasks) == 1
+    assert tasks[0]["name"] == "desktopicon"
+    assert tasks[0]["description"] == "{cm:CreateDesktopIcon}"
+    assert tasks[0]["groupdescription"] == "{cm:AdditionalIcons}"
+    assert "unchecked" not in flags_of(tasks[0])
 
     runs = entries(parsed, "run")
     assert len(runs) == 2
@@ -229,15 +243,13 @@ def test_setup_and_uninstaller_icons_point_at_the_shipped_ico_and_the_build_tool
     assert build_installer.ICON == ico.relative_to(REPO)
 
 
-def test_the_start_menu_shortcut_carries_the_icon_and_the_same_app_user_model_id_the_app_sets():
+def test_both_shortcuts_carry_the_icon_and_the_same_app_user_model_id_the_app_sets():
     from app import brand
 
-    icons = entries(sections(read_text()), "icons")
-
-    assert len(icons) == 1
-    assert icons[0]["iconfilename"] == INSTALLED_ICON
-    assert icons[0]["appusermodelid"] == brand.APP_USER_MODEL_ID == "Tabletale.App"
-    assert {k: icons[0].get(k) for k in LAUNCH} == LAUNCH
+    for shortcut in icons_by_name():
+        assert shortcut["iconfilename"] == INSTALLED_ICON
+        assert shortcut["appusermodelid"] == brand.APP_USER_MODEL_ID == "Tabletale.App"
+        assert {k: shortcut.get(k) for k in LAUNCH} == LAUNCH
 
 
 def function_body(code, name):

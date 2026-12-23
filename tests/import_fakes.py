@@ -114,15 +114,21 @@ class ImportRunner:
     def __init__(self, start_error=None):
         self.start_error = start_error
         self.starts = []
+        self.log_paths = []
         self.cancels = 0
         self.kills = 0
         self.queued = []
         self.finished = False
+        self.code = None
 
-    def start_args(self, args):
+    def exit_code(self):
+        return self.code
+
+    def start_args(self, args, log_path=None):
         if self.start_error is not None:
             raise self.start_error
         self.starts.append(list(args))
+        self.log_paths.append(log_path)
 
     def feed(self, *events, finished=False):
         self.queued += events
@@ -317,8 +323,12 @@ class JobRig:
         from app.import_job import main
         return main(self.argv() if argv is None else argv, self.deps)
 
-    def events(self):
+    def raw_events(self):
         return [json.loads(line) for line in self.out.getvalue().splitlines()]
+
+    def events(self):
+        """The protocol lines without an error line's `trace`, whose line numbers no test should pin."""
+        return [{k: v for k, v in event.items() if k != "trace"} for event in self.raw_events()]
 
     def close(self):
         self.pipe.close_write()

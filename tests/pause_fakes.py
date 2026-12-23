@@ -1,9 +1,28 @@
-"""A pausable fake recording session and a view-model rig over it, shared by the pause view-model and window tests."""
+"""A pausable fake recording session and a view-model rig over it, shared by the pause view-model and window tests,
+and the full-disk pause marker the real-session tests use."""
+import errno
+
 from core.recording import Poll
 
 DEVICES = {"mic": "Headset Mic", "table": "Speakers [Loopback]"}
 EMPTY = Poll({"mic": None, "table": None}, None, [], [])
 ELAPSED = 3725.0
+
+
+def refuse_the_pause_marker(monkeypatch):
+    """The real `Manifest.pause` runs, but the save inside it fails as on a full disk; other saves still work."""
+    from core.session import Manifest
+    marker_write = Manifest.pause
+
+    def disk_full_on_the_marker(self, at):
+        def refuse(_):
+            raise OSError(errno.ENOSPC, "full")
+
+        with monkeypatch.context() as inner:
+            inner.setattr(Manifest, "save", refuse)
+            marker_write(self, at)
+
+    monkeypatch.setattr(Manifest, "pause", disk_full_on_the_marker)
 
 
 class PausableSession:

@@ -60,7 +60,7 @@ def main():
             print(f"  voiceprints saved/updated: {', '.join(detail)}")
         elif kind == "voices":
             from app.voice_count import voices_text  # only a fresh speaker stage needs the wording
-            run = SpeakerRun(detail["found"], Requested(detail["min"], detail["max"], "campaign"),
+            run = SpeakerRun(detail["found"], Requested(detail["min"], detail["max"], detail["source"]),
                              tuple(detail["notes"]))
             print(voices_text(run)[0], *(f"  {note}" for note in detail["notes"]), sep="\n", file=sys.stderr)
 

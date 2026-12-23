@@ -11,7 +11,8 @@ SETTINGS_FILE = "settings.json"
 DEFAULTS = {"live_transcript": None, "wizard_done": [],
             "live_tier": None, "final_tier": None, "data_root": None,
             "mic_device": "", "speaker_device": "", "assistant": None,
-            "update_skipped": None, "done_chime": False}
+            "update_skipped": None, "done_chime": False, "auto_process": False,
+            "startup_update_check": True}
 LIVE_DEFAULT_WITH_GPU = True
 PLAIN_VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 

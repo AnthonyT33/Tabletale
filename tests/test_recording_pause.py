@@ -7,6 +7,7 @@ from collections import namedtuple
 
 import numpy as np
 import pytest
+from pause_fakes import refuse_the_pause_marker
 
 A = 8192
 B = -16384
@@ -346,24 +347,13 @@ def test_pause_returns_a_writer_failure_that_only_the_final_flush_hit(
 
 def test_a_pause_whose_marker_write_fails_raises_yet_leaves_the_devices_closed_and_continue_still_resumes_at_the_pause(
         make_session, source, clock, wall, monkeypatch, baseline_threads):
-    from core.session import Manifest
     session = make_session(chunk_seconds=1.0)
     clock.now = 10.0
     session_dir = session.start()
     clock.now = 11.5
     source.push("mic", pcm(A, 24000))
 
-    marker_write = Manifest.pause
-
-    def disk_full_on_the_marker(self, at):
-        def refuse(_):
-            raise OSError(errno.ENOSPC, "full")
-
-        with monkeypatch.context() as inner:
-            inner.setattr(Manifest, "save", refuse)
-            marker_write(self, at)
-
-    monkeypatch.setattr(Manifest, "pause", disk_full_on_the_marker)
+    refuse_the_pause_marker(monkeypatch)
     with pytest.raises(OSError):
         session.pause()
 
@@ -402,6 +392,34 @@ def test_a_writer_failure_reported_at_pause_is_reported_again_when_the_next_run_
     source.push("table", pcm(A, 8000, channels=2))
 
     assert session.stop() == [("disk_full", "table")]
+
+
+@pytest.mark.parametrize("next_call", [
+    "poll-while-paused", "stop-while-paused", "poll-after-continue", "stop-after-continue"])
+def test_a_track_failure_found_by_a_pause_that_cannot_be_saved_is_returned_once_by_the_next_call(
+        make_session, source, clock, wall, encoder, monkeypatch, next_call):
+    encoder.fail["table"] = OSError(errno.ENOSPC, "full")
+    session = make_session(chunk_seconds=1.0)
+    clock.now = 10.0
+    session.start()
+    clock.now = 10.5
+    source.push("table", pcm(A, 8000, channels=2))
+    refuse_the_pause_marker(monkeypatch)
+    with pytest.raises(OSError):
+        session.pause()
+    assert session.state == "paused"
+    if next_call.endswith("after-continue"):
+        # The disk has room again, so the only failure left to report is the one found before Continue.
+        encoder.fail.clear()
+        clock.now = 100.0
+        wall["now"] = wall["t0"] + 90.0
+        session.unpause()
+
+    returned = session.poll(clock.now).errors if next_call.startswith("poll") else session.stop()
+
+    assert returned == [("disk_full", "table")]
+    assert session.poll(clock.now).errors == []
+    assert session.stop() == []
 
 
 def run_entry(offset, **extra):

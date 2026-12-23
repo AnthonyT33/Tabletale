@@ -6,6 +6,7 @@ from fnmatch import fnmatchcase
 
 from core.hardware import effective_tiers, model_for
 from core.hf_token import REPOS, HubError, hub_error_kind
+from core.install import ignore_failure
 from core.settings import live_transcript_enabled
 
 PYANNOTE_REPOS = REPOS + ("pyannote/wespeaker-voxceleb-resnet34-LM",)
@@ -49,7 +50,7 @@ def models_to_download(settings, assessment):
     return items
 
 
-def download_models(items, token, fetcher, on_progress, env):
+def download_models(items, token, fetcher, on_progress, env, on_failure=ignore_failure):
     """Fetch every wanted file of every item; returns download_done or the kind of the first failure."""
     try:
         plan = []
@@ -68,8 +69,10 @@ def download_models(items, token, fetcher, on_progress, env):
             done += size
             on_progress(done, total)
     except HubError as exc:
+        on_failure(exc)
         return _FAILURES.get(exc.kind, "download_failed")
-    except Exception:
+    except Exception as exc:
+        on_failure(exc)
         return "download_failed"
     return "download_done"
 

@@ -4,7 +4,7 @@ import subprocess
 import pytest
 from test_process_runner import FakePopen, release_reader_threads, runner_with  # noqa: F401
 
-VOICES = {"type": "voices", "found": 2, "min": 3, "max": 4, "notes": 1}
+VOICES = {"type": "voices", "found": 2, "min": 3, "max": 4, "notes": 1, "players": 3}
 
 
 def test_a_well_formed_voices_line_is_an_event():

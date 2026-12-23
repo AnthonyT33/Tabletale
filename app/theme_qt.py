@@ -1,9 +1,10 @@
 """Applies app.theme to Qt: fonts, palette, stylesheet, role tags and window minimum sizes."""
 import sys
+from functools import partial
 
-from PySide6.QtCore import QEvent, QObject, QSize
+from PySide6.QtCore import QEvent, QObject, QSize, QTimer
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QPalette, QPixmap
-from PySide6.QtWidgets import QFrame, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QVBoxLayout, QWidget
 
 from app.brand import ICON_DIR, ICON_SIZES, png_name, set_app_user_model_id
 from app.theme import (ASSETS_DIR, DISABLED_PALETTE, FONTS, PALETTE, ROLES, SPACING, effective_min_size,
@@ -22,6 +23,60 @@ def _palette():
     return palette
 
 
+_POPUP_CLASS = "QComboBoxPrivateContainer"
+
+
+class _PopupRows(QObject):
+    """Makes a drop-down's pop-up tall enough for its rows, keeping it on screen.
+
+    Fusion's pop-up for a non-editable box takes its top and bottom margins from the closed box's unfocused
+    padding but its height from the focused padding, which is 1px less on each side. The 2px shortfall then
+    brings up a scroll arrow that hides most of the last row.
+    """
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if kind in (QEvent.Type.Show, QEvent.Type.Move) and watched.metaObject().className() == _POPUP_CLASS:
+            if kind == QEvent.Type.Show:
+                # Qt is still laying out the pop-up when this arrives, so measure on the next turn of the event loop.
+                QTimer.singleShot(0, watched, partial(_show_every_row, watched))
+            elif watched.isVisible():
+                # The window system can shift a screen-high pop-up after it is shown, pushing its end off screen.
+                watched.setGeometry(_on_screen(watched, watched.geometry()))
+        return False
+
+
+def _on_screen(popup, geometry):
+    area = popup.screen().availableGeometry()
+    geometry.moveTop(max(area.top(), min(geometry.top(), area.bottom() - geometry.height() + 1)))
+    return geometry
+
+
+def _show_every_row(popup):
+    box = popup.parentWidget()
+    box._popup_window = popup  # PySide invalidates box.view()'s wrapper when the pop-up's last wrapper is dropped
+    if not popup.isVisible() or box.isEditable():
+        return  # an editable box gets Qt's other pop-up, which is sized correctly and capped in rows
+    view = box.view()
+    arrows = [child for child in popup.findChildren(QWidget)
+              if child.metaObject().className() == "QComboBoxPrivateScroller" and not child.isHidden()]
+    rows = sum(view.sizeHintForRow(row) for row in range(box.count()))
+    missing = rows - view.viewport().height() - sum(arrow.height() for arrow in arrows)
+    area = popup.screen().availableGeometry()
+    geometry = popup.geometry()
+    height = min(geometry.height() + max(missing, 0), area.height())
+    all_fit = height >= geometry.height() + missing
+    geometry.setHeight(height)
+    popup.setGeometry(_on_screen(popup, geometry))
+    view.scrollTo(view.currentIndex())  # a pop-up shrunk to the available area can leave the selected row below it
+    if all_fit:
+        for arrow in arrows:
+            arrow.hide()  # Qt only re-checks them when the scroll range changes, and they hold the range open
+
+
+_POPUP_ROWS = _PopupRows()  # one instance, so applying the theme again does not stack filters
+
+
 def apply_theme(qt_app):
     """Load the bundled fonts, then set the Fusion style, palette and stylesheet; returns the font families used."""
     for family in FONTS:
@@ -31,6 +86,7 @@ def apply_theme(qt_app):
     qt_app.setStyle("Fusion")
     qt_app.setPalette(_palette())
     qt_app.setStyleSheet(stylesheet(families))
+    qt_app.installEventFilter(_POPUP_ROWS)
     return families
 
 

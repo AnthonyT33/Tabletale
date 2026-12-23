@@ -40,7 +40,8 @@ def test_fresh_run_emits_the_exact_event_and_engine_call_sequence(tmp_path):
         ("diarize",),
         ("write_clip", sd / "speakers/SPEAKER_00.flac"), ("write_clip", sd / "speakers/SPEAKER_01.flac"),
         ("stage", "speakers", "done"),
-        ("notice", "voices", {"found": 2, "min": 3, "max": 4, "notes": []}),
+        ("notice", "voices", {"found": 2, "min": 3, "max": 4, "notes": [],
+                             "players": 3, "source": "campaign"}),
         ("stage", "render", "started"), ("stage", "render", "done"),
     ]
 
@@ -182,7 +183,8 @@ def test_speakers_stage_saves_embeddings_diarization_and_the_clips_each_speaker_
     assert np.array_equal(saved, P5_CENTROIDS)
     assert rig.read_json("work/diarization.json") == {
         "turns": P5_TURNS, "labels": ["A", "B", "C"],
-        "requested": {"min": 3, "max": 4, "source": "campaign"}, "engine_notes": []}
+        "requested": {"min": 3, "max": 4, "source": "campaign", "players": 3},
+        "engine_notes": []}
     audio = expected_track("table")
     sd = rig.session_dir
     assert [e for e in rig.log if e[0] == "write_clip"] == [

@@ -11,8 +11,10 @@ class CardClips:
         self._next = [0] * len(clips)
         self._playing = None
 
-    def toggle(self, i):
-        """Stop card `i` if it is playing, else play its next clip. False when that clip could not be played."""
+    def toggle(self, i, fetch=None):
+        """Stop card `i` if it is playing, else play its next clip. False when that clip could not be played.
+
+        `fetch(clip)` gives the clip's file; what it raises passes through and the card still moves on."""
         clips = self._clips[i]
         if not clips:
             return True
@@ -22,9 +24,10 @@ class CardClips:
             return True
         k = self._next[i]
         self._next[i] = (k + 1) % len(clips)
+        path = clips[k] if fetch is None else fetch(clips[k])
         self._playing = None
         try:
-            played = self._player.play(clips[k])
+            played = self._player.play(path)
         except OSError:
             played = False
         if played:

@@ -4,13 +4,15 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QInputDialog, QLabel,
-                               QMenuBar, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QMenuBar, QMessageBox, QProgressBar, QPushButton, QTabWidget, QVBoxLayout,
+                               QWidget)
 
+from app.diagnostics_widgets import DiagnosticsRow
 from app.encyclopedia_panel import EncyclopediaPanel
 from app.home_panel import HomePanel
 from app.home_vm import record_button
 from app.messages import MESSAGES, TRACK_NAMES
+from app.notes_widgets import ElidedLabel, NotesGroup
 from app.paths import APP_NAME
 from app.process_panel import ProcessPanel
 from app.setup_menu import MENU_ENTRIES
@@ -32,9 +34,11 @@ def _set_quiet(widget, quiet):
 
 
 class RecordingWindow(QWidget):
-    def __init__(self, vm, run_setup=None, process_vm=None, encyclopedia_vm=None, home_vm=None, update_vm=None):
+    def __init__(self, vm, run_setup=None, process_vm=None, encyclopedia_vm=None, home_vm=None, update_vm=None,
+                 diagnostics_vm=None):
         super().__init__()
         self.vm = vm
+        self.diagnostics = None if diagnostics_vm is None else DiagnosticsRow(diagnostics_vm)
         self.encyclopedia_vm = encyclopedia_vm
         self.encyclopedia = None
         self.home_vm = home_vm
@@ -58,19 +62,18 @@ class RecordingWindow(QWidget):
         self.start = QPushButton()
         self.start.clicked.connect(self._start_or_stop)
         self.elapsed = QLabel()
-        self.devices = QLabel()
+        self.devices = ElidedLabel()
         self.meters = {}
         self.checks = {}
-        self.notes_title = QLabel()
-        self.notes = QPlainTextEdit()
-        self.notes.textChanged.connect(self._notes_edited)
+        self._make_notes()
         self.banners = QLabel()
         self.banners.setWordWrap(True)
         set_role(self.banners, "notice")
         set_role(self.start, "primary")
         set_role(self.elapsed, "timer")
         set_role(self.devices, "caption")
-        self.devices.setWordWrap(True)
+        self.devices.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.devices.setVisible(False)
 
         top = QHBoxLayout()
         top.addWidget(self.campaign, 1)
@@ -91,6 +94,13 @@ class RecordingWindow(QWidget):
         self._tick()
         apply_min_size(self, "main")
 
+    def _make_notes(self):
+        # A text margin below Qt's 4 px: this card is the tightest place the notes box is shown in.
+        self.notes_group = NotesGroup("", MESSAGES["notes_purpose"], document_margin=2)
+        self.notes = self.notes_group.box
+        self.notes.textChanged.connect(self._notes_edited)
+        self.notes.left.connect(lambda: self.vm.flush_notes(time.monotonic()))
+
     def _add_record_button(self, top):
         self.record = QPushButton()
         self.record.clicked.connect(self._record_clicked)
@@ -102,7 +112,7 @@ class RecordingWindow(QWidget):
         self.tabs = QTabWidget()
         if self.home_vm is not None:
             self.home_vm.load(self.vm.campaign_dir())
-            self.home = HomePanel(self.home_vm)
+            self.home = HomePanel(self.home_vm, self.diagnostics)
             self.tabs.addTab(self.home, MESSAGES["shell_home_tab"])
         self.tabs.addTab(self._build_process_part(process_vm), MESSAGES["shell_process_tab"])
         if self.encyclopedia_vm is not None:
@@ -112,6 +122,19 @@ class RecordingWindow(QWidget):
         layout.addWidget(self.tabs, 1)
         self.setTabOrder(self.new_campaign, self.record)
         self.setTabOrder(self.record, self.tabs)
+        if self.process_panel is not None:
+            self._place_auto_box(self.process_panel.auto_box)
+
+    def _place_auto_box(self, box):
+        """Put the box at the right end of the tab strip, where it adds no height, after the tabs in Tab order."""
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, SPACING["xl"], SPACING["xs"])
+        row.setSpacing(0)
+        row.addWidget(box)
+        self.tabs.setCornerWidget(holder, Qt.Corner.TopRightCorner)
+        # the tab bar, not the tab widget: after the tab widget Qt can put the box behind every page
+        self.setTabOrder(self.tabs.tabBar(), box)
 
     def _build_process_part(self, process_vm):
         part = self._process_part = QWidget()
@@ -120,25 +143,38 @@ class RecordingWindow(QWidget):
         card, layout = make_card()
         row.addWidget(card, 1)
         self._add_pause_controls(layout)
-        layout.addWidget(self.devices)
-        for track in TRACKS:
+        self._add_meter_rows(layout)
+        layout.addLayout(self.notes_group.layout, 1)
+        self.setTabOrder(self.start, self.notes)
+        self._add_process_panel(row, process_vm)
+        return part
+
+    def _add_meter_rows(self, layout):
+        """One row per track, label then meter, with its check line underneath while it has something to say."""
+        labels = [QLabel(TRACK_NAMES[track].capitalize()) for track in TRACKS]
+        for label in labels:
+            label.ensurePolished()
+        column = max(label.sizeHint().width() for label in labels)
+        for track, label in zip(TRACKS, labels, strict=True):
+            label.setMinimumWidth(column)
             meter = QProgressBar()
             meter.setRange(0, METER_STEPS)
             meter.setTextVisible(False)
             set_role(meter, "meter")
             check = QLabel()
             check.setWordWrap(True)
+            check.setVisible(False)
             self.meters[track], self.checks[track] = meter, check
-            layout.addWidget(QLabel(TRACK_NAMES[track].capitalize()))
-            layout.addWidget(meter)
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(SPACING["sm"])
+            row.addWidget(label)
+            row.addWidget(meter, 1, Qt.AlignmentFlag.AlignVCenter)
+            layout.addLayout(row)
             layout.addWidget(check)
-        layout.addWidget(self.notes_title)
-        layout.addWidget(self.notes, 1)
-        self._add_process_panel(row, process_vm)
-        return part
 
     def _add_pause_controls(self, layout):
-        """The Pause/Continue toggle beside Start/Stop, and the timer with its paused note."""
+        """The Pause/Continue toggle beside Start/Stop, and the timer with the device names or the paused note."""
         self.pause_button = QPushButton()
         self.pause_button.clicked.connect(self._pause_or_continue)
         set_role(self.pause_button, "primary")
@@ -157,6 +193,7 @@ class RecordingWindow(QWidget):
         timing.setContentsMargins(0, 0, 0, 0)
         timing.setSpacing(SPACING["md"])
         timing.addWidget(self.elapsed)
+        timing.addWidget(self.devices, 1)
         timing.addWidget(self.pause_note, 1)
         layout.addLayout(timing)
         self.setTabOrder(self.pause_button, self.start)
@@ -177,8 +214,11 @@ class RecordingWindow(QWidget):
         self._apply_quiet()
 
     def _apply_quiet(self):
-        """Give the record button its plain look when it doesn't start a recording or Process shows its own Start."""
-        _set_quiet(self.record, not self._button.starts or self.tabs.currentWidget() is self._process_part)
+        """What depends on the tab on show: the record button's plain look and the process-on-stop box."""
+        on_process = self.tabs.currentWidget() is self._process_part
+        _set_quiet(self.record, not self._button.starts or on_process)
+        if self.process_panel is not None:
+            self.process_panel.auto_box.setVisible(on_process)
 
     def _record_clicked(self):
         self.tabs.setCurrentWidget(self._process_part)
@@ -206,6 +246,31 @@ class RecordingWindow(QWidget):
             self._setup_actions.append(action)
             if mode == "all":
                 menu.addSeparator()
+        if self.update_vm is not None and self.update_vm.available():
+            self._add_update_entries(menu)
+
+    def _add_update_entries(self, menu):
+        """Check for updates, then the switch for the check made at startup."""
+        menu.setObjectName("setupMenu")  # the theme widens this menu's left gutter for the switch's box
+        menu.addSeparator()
+        check = QAction(MESSAGES["update_menu_check"], self)
+        check.triggered.connect(lambda _=False: self._check_for_updates())
+        startup = QAction(MESSAGES["update_menu_startup"], self)
+        startup.setCheckable(True)
+        startup.setChecked(self.update_vm.startup_check_on())
+        startup.triggered.connect(lambda on: self._set_startup_check(startup, on))
+        menu.addActions([check, startup])
+        self._setup_actions += [check, startup]
+
+    def _check_for_updates(self):
+        if self.update_vm.check_now(self.vm.setup_allowed()):
+            self._open_update_dialog()
+
+    def _set_startup_check(self, action, on):
+        problem = self.update_vm.set_startup_check(on)
+        if problem:
+            action.setChecked(not on)
+            QMessageBox.warning(self, APP_NAME, problem)
 
     def _setup(self, mode, step):
         try:
@@ -277,10 +342,11 @@ class RecordingWindow(QWidget):
             self._setup_note.setText(state.setup_note)
             self._setup_note.setVisible(bool(state.setup_note))
         self.elapsed.setText(state.elapsed)
-        self.devices.setText(state.devices)
+        self._show_devices(state)
         for track in TRACKS:
             self.meters[track].setValue(round(state.meters[track] * METER_STEPS))
             self.checks[track].setText(state.checks[track] or "")
+            self.checks[track].setVisible(bool(state.checks[track]))
         self.banners.setText("\n\n".join(state.banners))
         self.banners.setVisible(bool(state.banners))
         if state.notes_epoch != self._notes_epoch:
@@ -288,12 +354,15 @@ class RecordingWindow(QWidget):
             self.notes.blockSignals(True)
             self.notes.setPlainText(state.notes)
             self.notes.blockSignals(False)
-        self.notes_title.setText(state.notes_title)
+        self.notes_group.title.setText(state.notes_title)
+        self.notes_group.show_status(state.notes_status)
         self.notes.setEnabled(state.notes_enabled)
         if self._campaign_shown() and self.encyclopedia_vm.sync(self.vm.campaign_dir()):
             self.encyclopedia.refresh()
         if self._home_shown() and self.home_vm.sync(self.vm.campaign_dir()):
             self.home.refresh()
+        if self.diagnostics is not None:
+            self.diagnostics.refresh()
         if state.play_alarm:
             QApplication.beep()
         if state.modal != self._shown_modal:
@@ -301,6 +370,12 @@ class RecordingWindow(QWidget):
             if state.modal is not None:
                 self._ask(state)
         self._update_tick()
+
+    def _show_devices(self, state):
+        """One device to a line beside the timer; the paused note takes their place."""
+        names = "" if state.paused else "\n".join(state.devices.split(" · ", 1))
+        self.devices.setText(names)
+        self.devices.setVisible(bool(names))
 
     def _update_tick(self):
         """Open the update prompt when the view-model has one due and nothing else is open, then close on a handover."""
@@ -311,8 +386,10 @@ class RecordingWindow(QWidget):
             return
         dialogs = (w for w in QApplication.topLevelWidgets() if isinstance(w, QDialog) and w.isVisible())
         due = self.update_vm.tick(self.vm.setup_allowed() and next(dialogs, None) is None)
-        if due is None:
-            return
+        if due is not None:
+            self._open_update_dialog()
+
+    def _open_update_dialog(self):
         self._update_open = True
         try:
             UpdateDialog(self.update_vm, self).exec()
@@ -338,9 +415,15 @@ class RecordingWindow(QWidget):
             clicked = box.clickedButton()
             choice = "resume" if clicked is resume else "finish" if clicked is finish else "later"
             self.vm.answer_resume(choice, now)
-        elif state.modal == "close_confirm":
+        elif state.modal in ("close_confirm", "notes_close_confirm"):
             box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            if self.vm.answer_close(box.exec() == QMessageBox.StandardButton.Yes, now):
+            if state.modal == "notes_close_confirm":
+                box.setTextFormat(Qt.TextFormat.PlainText)
+                box.setDefaultButton(QMessageBox.StandardButton.No)
+                box.setEscapeButton(QMessageBox.StandardButton.No)
+            yes = box.exec() == QMessageBox.StandardButton.Yes
+            self._shown_modal = None  # the same question can be asked again before the next tick
+            if self.vm.answer_close(yes, now):
                 self.close()
 
     def closeEvent(self, event):

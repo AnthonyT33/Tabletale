@@ -69,6 +69,7 @@ class RecordingSession:
         self._mailbox = {}
         self._mailbox_lock = threading.Lock()
         self._reported = set()
+        self._undelivered = []
 
     def start(self, resume_dir=None):
         """Open the devices and begin recording; returns the session folder, new or resumed."""
@@ -105,6 +106,9 @@ class RecordingSession:
         self._paused_at = paused_at
         try:
             self._manifest.pause(paused_at)
+        except OSError:
+            self._undelivered += errors
+            raise
         finally:
             with self._mailbox_lock:
                 self._mailbox.clear()
@@ -129,13 +133,13 @@ class RecordingSession:
     def poll(self, now):
         """Levels, pre-flight status, alarm events and writer failures for the UI thread."""
         if self.state != "recording":
-            return Poll({track: None for track in TRACKS}, None, [], [])
+            return Poll({track: None for track in TRACKS}, None, [], self._take_undelivered())
         self._events.clear()
         self._alarm.tick(now)
         alarms = list(self._events)
         with self._mailbox_lock:
             levels = {track: self._mailbox.get(track) for track in TRACKS}
-        return Poll(levels, self._preflight.status(now), alarms, self._new_errors())
+        return Poll(levels, self._preflight.status(now), alarms, self._take_undelivered() + self._new_errors())
 
     def elapsed(self, now):
         """The position on the session timeline: frozen at the pause marker while paused, 0 otherwise."""
@@ -155,7 +159,7 @@ class RecordingSession:
             self.source.close()
             for writer in self._writers.values():
                 writer.stop()
-        errors = self._new_errors()
+        errors = self._take_undelivered() + self._new_errors()
         self._manifest.end()
         return errors
 
@@ -230,6 +234,11 @@ class RecordingSession:
             if writer.error is not None and track not in self._reported:
                 self._reported.add(track)
                 errors.append((classify(writer.error), track))
+        return errors
+
+    def _take_undelivered(self):
+        """Failures found by a pause that raised, handed to the caller once."""
+        errors, self._undelivered = self._undelivered, []
         return errors
 
     def _abandon(self, resumed):

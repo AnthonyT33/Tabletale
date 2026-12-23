@@ -307,3 +307,179 @@ def test_a_refused_cancel_keeps_the_downloading_dialog_open_until_the_view_model
 
         assert wait_until(lambda: not dialog.isVisible(), (HANDOVER_MS + TICK_MS) * 3)
         assert vm.calls == [("cancel",)]
+
+
+def checking():
+    return fake_state("checking", version="", notes="")
+
+
+def visible_bars(dialog):
+    from PySide6.QtWidgets import QProgressBar
+    return [bar for bar in dialog.findChildren(QProgressBar) if bar.isVisible()]
+
+
+def minimum_of(dialog):
+    size = dialog.minimumSize()
+    return size.width(), size.height()
+
+
+def size_for(key, dialog):
+    from app import theme
+    return tuple(theme.effective_min_size(key, own_minimum(dialog)))
+
+
+def wait_for_button(dialog, key):
+    from app.update_dialog import TICK_MS
+    text = message(key)
+    assert wait_until(lambda: text in [b.text() for b in visible_buttons(dialog)], TICK_MS * 10), key
+
+
+def test_the_checking_face_is_a_busy_bar_with_a_cancel_that_enter_does_not_press(open_dialog):
+    vm, _, dialog = open_dialog(checking())
+
+    assert message("update_checking_title") in visible_text(dialog)
+    assert [(bar.minimum(), bar.maximum()) for bar in visible_bars(dialog)] == [(0, 0)]
+    assert not notes_box(dialog).isVisible()
+    assert [b.text() for b in visible_buttons(dialog)] == [message("update_cancel")]
+    assert minimum_of(dialog) == size_for("update_short", dialog)
+    assert dialog.minimumWidth() < 640
+    cancel = button(dialog, message("update_cancel"))
+    assert dialog.focusWidget() is cancel
+    assert not cancel.isDefault()
+
+    press(dialog, "Return")
+    assert vm.calls == []
+    assert dialog.isVisible()
+
+    press(dialog, "Escape")
+    assert vm.calls == [("cancel",)]
+    assert not dialog.isVisible()
+
+    vm, _, dialog = open_dialog(checking())
+    dialog.close()
+    assert vm.calls == [("cancel",)]
+    assert not dialog.isVisible()
+
+
+def test_an_offer_arriving_on_the_checking_dialog_grows_it_and_restarts_the_key_guard(open_dialog, qt_app):
+    vm, clock, dialog = open_dialog(checking(), now=100.0, ready=False)
+
+    clock.now = 200.0
+    vm.current = offer()
+    wait_for_button(dialog, "update_button")
+    qt_app.processEvents()
+
+    assert sorted(b.text() for b in visible_buttons(dialog)) == sorted(
+        message(key) for key in ("update_button", "update_later", "update_skip"))
+    assert minimum_of(dialog) == size_for("update", dialog)
+
+    clock.now = 200.49
+    press(dialog, "Return")
+    assert vm.calls == []
+    assert dialog.isVisible()
+
+    clock.now = 200.5
+    press(dialog, "Return")
+    assert vm.calls == [("answer", "update")]
+
+    vm.current = fake_state("failed", notes=NOTES, message="x")
+    wait_for_button(dialog, "update_close")
+    assert minimum_of(dialog) == size_for("update", dialog)
+
+
+def test_escape_just_as_the_result_arrives_keeps_the_dialog_open_on_the_new_face(open_dialog):
+    vm, _, dialog = open_dialog(checking())
+    vm.cancel_result = False
+    vm.on_cancel = lambda: setattr(vm, "current", offer())
+
+    press(dialog, "Escape")
+
+    wait_for_button(dialog, "update_button")
+    assert dialog.isVisible()
+    assert vm.calls == [("cancel",)]
+
+
+@pytest.mark.parametrize("kind", ["up_to_date", "check_failed"])
+def test_a_finished_check_with_no_offer_shows_one_button_that_dismisses(open_dialog, kind):
+    failure = "The site is down. Try again later."
+    state = fake_state(kind, version="", notes="", current="3.4.5", message=failure if kind == "check_failed" else "")
+    title, body, ack_key = {
+        "up_to_date": ("update_none_title", None, "update_ok"),
+        "check_failed": ("update_check_failed_title", failure, "update_close"),
+    }[kind]
+    vm, _, dialog = open_dialog(state)
+
+    assert message(title) in visible_text(dialog)
+    assert (body or message("update_none", current="3.4.5")) in visible_text(dialog)
+    assert [b.text() for b in visible_buttons(dialog)] == [message(ack_key)]
+    assert not notes_box(dialog).isVisible()
+    assert visible_bars(dialog) == []
+    assert minimum_of(dialog) == size_for("update_short", dialog)
+    ack = button(dialog, message(ack_key))
+    assert dialog.focusWidget() is ack
+    assert ack.isDefault()
+
+    press(dialog, "Escape")
+    assert vm.calls == [("dismiss",)]
+    assert not dialog.isVisible()
+
+    vm, _, dialog = open_dialog(state)
+    dialog.close()
+    assert vm.calls == [("dismiss",)]
+
+
+def inside(area, x=0, y=0):
+    """A point offset from the area's top-left corner."""
+    return area[0] + x, area[1] + y
+
+
+@pytest.mark.parametrize("case", ["room_on_every_side", "bottom_right_corner", "already_large", "short_screen",
+                                  "up_to_date"])
+def test_the_dialog_grows_about_its_centre_and_stays_on_screen(open_dialog, qt_app, monkeypatch, case):
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QScreen
+    from PySide6.QtTest import QTest
+
+    from app.update_dialog import TICK_MS
+
+    # offscreen has no taskbar; the origin is not 0,0 so that clamping to 0 cannot pass
+    area = (100, 70, 1200, 400 if case == "short_screen" else 900)
+    monkeypatch.setattr(QScreen, "availableGeometry", lambda _screen: QRect(*area))
+    vm, _, dialog = open_dialog(checking())
+    if case == "already_large":
+        dialog.resize(760, 600)
+        qt_app.processEvents()
+    frame = dialog.frameGeometry()
+    start = {
+        "room_on_every_side": inside(area, 250, 200),
+        "bottom_right_corner": inside(area, area[2] - frame.width(), area[3] - frame.height()),
+        # partly off the area: a dialog that does not need to grow is still left where it is
+        "already_large": inside(area, area[2] - 300, area[3] - 200),
+        "short_screen": inside(area, 250, 100),
+        "up_to_date": inside(area, 250, 200),
+    }[case]
+    dialog.move(*start)
+    qt_app.processEvents()
+    before = QRect(dialog.frameGeometry())
+
+    if case == "up_to_date":
+        vm.current = fake_state("up_to_date", version="", notes="")
+        wait_for_button(dialog, "update_ok")
+    else:
+        vm.current = offer()
+        wait_for_button(dialog, "update_button")
+    QTest.qWait(TICK_MS * 3)
+    after = QRect(dialog.frameGeometry())
+
+    if case in ("already_large", "up_to_date"):
+        assert after == before
+        assert minimum_of(dialog) == size_for("update" if case == "already_large" else "update_short", dialog)
+        return
+    assert after.width() > before.width() and after.height() > before.height()
+    if case == "room_on_every_side":
+        assert abs((after.x() + after.width() / 2) - (before.x() + before.width() / 2)) <= 1
+        assert abs((after.y() + after.height() / 2) - (before.y() + before.height() / 2)) <= 1
+    elif case == "bottom_right_corner":
+        assert QRect(*area).contains(after), after
+    else:
+        assert after.y() == area[1], after

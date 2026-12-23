@@ -6,7 +6,10 @@ import queue
 import subprocess
 import sys
 import threading
+import time
+from pathlib import Path
 
+from app.child_log import clean_trace, open_log, processing_log_path, stderr_lines
 from app.paths import project_root
 from core.processing import STEPS
 from core.session import is_single_component
@@ -16,7 +19,7 @@ IMPORT_CHILD = (sys.executable, "-m", "app.import_job")
 CREATE_NO_WINDOW = 0x08000000
 STAGE_NAMES = ("mic", "game", "speakers", "render")
 STATUSES = ("started", "cached", "done")
-VOICES_KEYS = ("found", "min", "max", "notes")
+VOICES_KEYS = ("found", "min", "max", "notes", "players")
 
 
 def _number(value):
@@ -26,6 +29,11 @@ def _number(value):
 
 def _count(value):
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _with_trace(event, data):
+    trace = clean_trace(data.get("trace"))
+    return {**event, "trace": trace} if trace else event
 
 
 def parse_event(line):
@@ -57,7 +65,7 @@ def parse_event(line):
     if kind in ("done", "cancelled"):
         return {"type": kind}
     if kind == "error" and isinstance(data.get("kind"), str):
-        return {"type": kind, "kind": data["kind"]}
+        return _with_trace({"type": kind, "kind": data["kind"]}, data)
     return None
 
 
@@ -79,7 +87,7 @@ def parse_import_event(line):
     file = data.get("file")
     if kind == "error" and isinstance(data.get("kind"), str) and (
             file is None or (isinstance(file, int) and not isinstance(file, bool) and file >= 0)):
-        return {"type": kind, "kind": data["kind"], "file": file}
+        return _with_trace({"type": kind, "kind": data["kind"], "file": file}, data)
     return None
 
 
@@ -97,23 +105,58 @@ class ProcessRunner:
         self._events = queue.Queue()
         self._eof = threading.Event()
         self._closed = False
+        self._finished = False
+        self.log_path = None
 
     def start(self, session_dir, settings_dir, relabel=False, resplit=None):
         if relabel and resplit is not None:
             raise ValueError("a run is either a relabel or a re-split")
         mode = ["--relabel"] if relabel else [] if resplit is None else ["--resplit", str(resplit)]
-        self.start_args([str(session_dir), str(settings_dir), *mode])
+        work = Path(session_dir) / "work"
+        try:
+            work.mkdir(exist_ok=True)
+            log_path = processing_log_path(Path(session_dir))
+        except OSError:
+            log_path = None
+        self.start_args([str(session_dir), str(settings_dir), *mode], log_path=log_path)
 
-    def start_args(self, args):
-        """Start the child with exactly these arguments after the prefix."""
+    def start_args(self, args, log_path=None):
+        """Start the child with exactly these arguments after the prefix.
+
+        With a `log_path` that can be opened, the child's stderr goes into that capped log; otherwise it is discarded.
+        """
         extra = {}
         if sys.platform == "win32":
             extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", CREATE_NO_WINDOW)
-        self._proc = self._popen(
-            [*self._prefix, *args], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=project_root(), text=True,
-            encoding="utf-8", errors="replace", **extra)
+        log = open_log(log_path, self._header()) if log_path is not None else None
+        self.log_path = log_path if log is not None else None
+        try:
+            self._proc = self._popen(
+                [*self._prefix, *args], stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL if log is None else subprocess.PIPE,
+                cwd=project_root(), text=True, encoding="utf-8", errors="replace", **extra)
+        except Exception:
+            if log is not None:
+                log.close()
+            raise
         threading.Thread(target=self._read, args=(self._proc.stdout,), daemon=True).start()
+        if log is not None:
+            threading.Thread(target=self._drain, args=(self._proc.stderr, log), daemon=True).start()
+
+    def _header(self):
+        module = " ".join(str(self._prefix[-1]).split())[:80] if self._prefix else ""
+        return f"== {module} started {time.strftime('%Y-%m-%d %H:%M:%S')} =="
+
+    @staticmethod
+    def _drain(stderr, log):
+        """Copy the child's stderr into the log until the pipe ends; only this thread ever closes the pipe."""
+        try:
+            for line in stderr_lines(stderr):
+                log.write_line(line)
+        finally:
+            log.close()
+            with contextlib.suppress(OSError, ValueError):
+                stderr.close()
 
     def _read(self, stdout):
         try:
@@ -136,12 +179,17 @@ class ProcessRunner:
             except queue.Empty:
                 break
         finished = ended and self._proc is not None and self._proc.poll() is not None
+        self._finished = self._finished or finished
         if finished and not self._closed:
             self._closed = True
             for pipe in (self._proc.stdin, self._proc.stdout):
                 with contextlib.suppress(OSError, ValueError):
                     pipe.close()
         return events, finished
+
+    def exit_code(self):
+        """The child's exit code once `poll` has reported it finished, else None."""
+        return self._proc.poll() if self._finished else None
 
     def cancel(self):
         """Ask the child to stop at its next checkpoint."""

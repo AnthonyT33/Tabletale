@@ -9,14 +9,18 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from app.diagnostics import LastErrorStore, install_excepthook
+from app.diagnostics_vm import DiagnosticsViewModel
 from app.encyclopedia_vm import EncyclopediaViewModel
 from app.handoff_dialog import copy_to_clipboard
-from app.handoff_vm import HandoffViewModel, load_guides
+from app.handoff_vm import load_guides, make_handoff_vm
 from app.home_vm import HomeViewModel
 from app.import_vm import ImportViewModel
 from app.messages import MESSAGES
+from app.naming_mic import open_mic_track
 from app.naming_vm import NamingViewModel
 from app.paths import APP_NAME, project_root, startup_paths
+from app.players_box import PlayersBox
 from app.process_runner import IMPORT_CHILD, ProcessRunner, parse_import_event
 from app.process_vm import ProcessViewModel
 from app.reclaim_vm import ReclaimViewModel
@@ -43,27 +47,39 @@ from core.playback import ClipPlayer
 from core.recorder import FlacEncoder
 from core.recording import RecordingSession
 from core.settings import load_settings
-from core.update_check import UrllibClient
+from core.update_check import UrllibClient, current_version
 from core.update_install import DOWNLOAD_DIR_NAME, hold_app_mutex, launch_detached
 
 
-def _run_wizard(default_root, settings_dir, store, mode="first_run", step=None):
-    executor = ThreadPoolExecutor(max_workers=1)
-    deps = WizardDeps(open_url=webbrowser.open, submit=executor.submit, env=os.environ,
-                      probe_gpu=probe_gpu, cpu_count=os.cpu_count, probe_ram_mb=lambda: None,
-                      store=store, hub=HubClient(), fetcher=ModelFetcher(), installer=UvInstaller(),
-                      list_devices=enumerate_devices, make_source=PyAudioSource)
-    vm = WizardViewModel(settings_dir, default_root, deps, mode, step)
-    try:
-        WizardDialog(vm).exec()
-        return vm.saved_campaign
-    finally:
-        vm.close()
-        executor.shutdown(wait=False, cancel_futures=True)
+def _wizard_wiring(default_root, settings_dir, store, on_error):
+    """The one launcher for first run and the Setup menu; it returns the campaign the wizard saved, or None."""
+    def launch(mode="first_run", step=None):
+        executor = ThreadPoolExecutor(max_workers=1)
+        deps = WizardDeps(open_url=webbrowser.open, submit=executor.submit, env=os.environ,
+                          probe_gpu=probe_gpu, cpu_count=os.cpu_count, probe_ram_mb=lambda: None,
+                          store=store, hub=HubClient(), fetcher=ModelFetcher(), installer=UvInstaller(),
+                          list_devices=enumerate_devices, make_source=PyAudioSource)
+        vm = WizardViewModel(settings_dir, default_root, deps, mode, step, on_error=on_error)
+        try:
+            WizardDialog(vm).exec()
+            return vm.saved_campaign
+        finally:
+            vm.close()
+            executor.shutdown(wait=False, cancel_futures=True)
+
+    return launch
 
 
 def _make_naming(session_dir, campaign_dir, on_saved, on_split):
-    return NamingViewModel(session_dir, campaign_dir, on_saved=on_saved, player=ClipPlayer(), on_split=on_split)
+    engines = Engines()
+    mic = open_mic_track(session_dir, campaign_dir, project_root(), read_range=engines.read_audio_range,
+                         write_clip=engines.write_clip)
+    return NamingViewModel(session_dir, campaign_dir, on_saved=on_saved, player=ClipPlayer(), on_split=on_split,
+                           mic=mic)
+
+
+def _make_players():
+    return PlayersBox(project_root())
 
 
 def _storage_wiring(worker, home):
@@ -81,6 +97,19 @@ def _update_wiring(settings_dir):
                            Path(tempfile.gettempdir()) / DOWNLOAD_DIR_NAME, launch_detached, sys.platform)
 
 
+def _diagnostics_wiring(settings_dir):
+    """Installs the crash hook; returns the view-models' `on_error` and the Copy diagnostics view-model."""
+    store = LastErrorStore(settings_dir, version=current_version(project_root()))
+    install_excepthook(store.record)
+    return store.record, DiagnosticsViewModel(store, copy_to_clipboard)
+
+
+def _recording_wiring(process):
+    """The recording view-model's links to processing; `process()` returns the process view-model, made after it."""
+    return {"blocked": lambda: process().running(),
+            "on_stopped": lambda folder, failed: process().recording_stopped(folder, failed)}
+
+
 def main():
     hold_app_mutex()
     qt = QApplication(sys.argv)
@@ -92,9 +121,11 @@ def main():
         QMessageBox.critical(None, APP_NAME, MESSAGES["encoder_missing"])
         return 1
     default_root, settings_dir = startup_paths(os.environ, Path.home())
+    on_error, diagnostics_vm = _diagnostics_wiring(settings_dir)
     store = KeyringStore()
+    launch = _wizard_wiring(default_root, settings_dir, store, on_error)
     if needs_wizard(settings_dir, store):
-        _run_wizard(default_root, settings_dir, store)
+        launch()
     data_root = data_root_for(settings_dir, default_root)
 
     def make_session(campaign_dir):
@@ -102,7 +133,8 @@ def main():
         source = PyAudioSource(saved["mic_device"], saved["speaker_device"])
         return RecordingSession(campaign_dir, source=source, encoder=encoder)
 
-    vm = RecordingViewModel(data_root, settings_dir, make_session, blocked=lambda: process_vm.running())
+    vm = RecordingViewModel(data_root, settings_dir, make_session, on_error=on_error,
+                            **_recording_wiring(lambda: process_vm))
 
     engines = Engines()
 
@@ -113,10 +145,8 @@ def main():
     guides = load_guides(Path(__file__).with_name("paste_guides.toml"))
 
     def make_handoff(session_dir, campaign_dir):
-        vm.sync_notes(session_dir)
-        return HandoffViewModel(session_dir, campaign_dir, app_dir=project_root(), settings_dir=settings_dir,
-                                guides=guides, copy_text=copy_to_clipboard, now=datetime.now,
-                                on_notes_saved=vm.sync_notes)
+        return make_handoff_vm(vm, session_dir, campaign_dir, app_dir=project_root(), settings_dir=settings_dir,
+                               guides=guides, copy_text=copy_to_clipboard, now=datetime.now)
 
     import_worker = ThreadPoolExecutor(max_workers=1)
     decoder = []
@@ -128,21 +158,20 @@ def main():
 
     def make_import(campaign_dir, on_imported):
         return ImportViewModel(campaign_dir, lambda: ProcessRunner(IMPORT_CHILD, parse=parse_import_event),
-                               on_imported, duration=import_duration, submit=import_worker.submit)
+                               on_imported, duration=import_duration, submit=import_worker.submit,
+                               on_error=on_error)
 
     storage_worker = ThreadPoolExecutor(max_workers=1)
     process_vm = ProcessViewModel(settings_dir, ProcessRunner, vm.campaign_dir, vm.is_recording, _make_naming,
                                   make_viewer, make_handoff, on_finished=vm.session_finished,
                                   make_import=make_import, make_resplit=ResplitViewModel, chime=ClipPlayer(),
+                                  open_file=play_clip, players=_make_players(), on_error=on_error,
                                   **_storage_wiring(storage_worker, Path.home()))
-
-    def launch(mode, step):
-        return _run_wizard(default_root, settings_dir, store, mode, step)
 
     window = RecordingWindow(vm, run_setup=lambda mode, step: run_setup(
         vm, launch, settings_dir, default_root, mode, step), process_vm=process_vm,
         encyclopedia_vm=EncyclopediaViewModel(), home_vm=HomeViewModel(),
-        update_vm=_update_wiring(settings_dir))
+        update_vm=_update_wiring(settings_dir), diagnostics_vm=diagnostics_vm)
     window.show()
     window.update_vm.start()
     try:

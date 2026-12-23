@@ -14,12 +14,14 @@ Tabletale runs on Windows 10 or 11. An NVIDIA graphics card makes processing muc
 
 **Option 1: the installer (recommended).**
 1. Download `Tabletale-Setup-<version>.exe` from the [latest release](https://github.com/AnthonyT33/Tabletale/releases/latest).
-2. Run it. Windows may say it does not recognise the publisher, because the installer is not code-signed yet: choose **More info**, then **Run anyway**.
+2. Run it. Windows may say it does not recognise the publisher, because the installer is not code-signed yet: choose **More info**, then **Run anyway**. It offers a desktop shortcut, ticked by default.
 3. Start Tabletale. On first start a setup window installs the rest (a few GB, mostly the speech models' runtime) and shows its progress; it does not need Python or anything else installed first.
 
 ![The first-run setup window](docs/screenshots/setup-window.png)
 
 **Option 2: install from source.** Install Python 3.11 (64-bit) from python.org and tick "Add to PATH", download or clone this repository, then double-click **`setup.bat`**. It creates a private Python environment in `.venv` and installs everything. Start the app with **`app.bat`**.
+
+**Updates.** The installed app asks GitHub for the latest release when it starts and offers to install a newer one. The request sends nothing about you or your games. To turn it off, untick **Check for updates when Tabletale starts** in the Setup menu; **Check for updates** in the same menu checks whenever you like. A copy installed from source does not update itself.
 
 Either way, a first-run wizard then checks your hardware, sets up speaker identification, tests your audio and creates your first campaign.
 

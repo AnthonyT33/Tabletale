@@ -5,7 +5,8 @@ from dataclasses import dataclass
 
 from app.messages import MESSAGES
 from core.settings import load_settings, update_settings
-from core.update_check import UpdateError, check_for_update, current_version, is_installed
+from core.update_check import (UpdateError, check_for_update, current_version, is_installed,
+                               newer_release)
 from core.update_install import (UpdateCancelled, download_installer, finish_pending, hand_over,
                                  pending_outcome)
 
@@ -16,7 +17,9 @@ FAILURE_KEYS = {"offline": "update_offline", "server": "update_server", "mismatc
 
 @dataclass(frozen=True)
 class UpdateState:
-    """`kind` is offer, downloading, failed, handover, changelog or unfinished; `progress` is 0..1 or None."""
+    """`kind` is offer, downloading, failed, handover, changelog, unfinished, checking, up_to_date or check_failed.
+
+    `progress` is 0..1 or None."""
     kind: str
     version: str
     current: str
@@ -49,6 +52,21 @@ class UpdateViewModel:
         self._committed = False
         self._lock = threading.Lock()
 
+    def available(self):
+        """True for an installed app with a known version, the only kind that can update itself."""
+        return is_installed(self._app_dir, self._platform) and current_version(self._app_dir) is not None
+
+    def startup_check_on(self):
+        return load_settings(self._settings_dir)["startup_update_check"] is not False
+
+    def set_startup_check(self, on):
+        """Save the startup switch; returns None, or the message to show when it could not be saved."""
+        try:
+            update_settings(self._settings_dir, startup_update_check=on)
+        except OSError:
+            return MESSAGES["update_startup_not_saved"]
+        return None
+
     def start(self):
         """Read what the last update attempt left behind and begin the background check; does nothing outside an installed app."""
         if not is_installed(self._app_dir, self._platform):
@@ -62,6 +80,8 @@ class UpdateViewModel:
         else:
             kind = "changelog" if pending.kind == "updated" else "unfinished"
             self._waiting.append(UpdateState(kind, pending.version, self._running, self._notes(pending.notes)))
+        if not self.startup_check_on():
+            return
         skipped = load_settings(self._settings_dir)["update_skipped"]
         self._check = self._submit(
             lambda: check_for_update(self._client, self._app_dir, skipped, self._platform))
@@ -86,6 +106,19 @@ class UpdateViewModel:
         self._current = UpdateState("offer", self._release.version, self._running, self._notes(self._release.notes))
         return self._current
 
+    def check_now(self, idle):
+        """Start a check the user asked for; True when one started and the state is now `checking`."""
+        replaceable = self._current is None or self._current.kind == "failed"
+        if not (idle and replaceable and self.available()):
+            return False
+        self._idle = idle
+        self._running = current_version(self._app_dir)
+        self._check = None  # a startup check still pending must not offer the same release again
+        checking = UpdateState("checking", "", self._running, "")
+        self._current = checking
+        self._submit(lambda: self._manual_check(checking))
+        return True
+
     def state(self):
         return self._current
 
@@ -102,16 +135,21 @@ class UpdateViewModel:
     def cancel(self):
         """True only when the cancel took effect; once the download has been committed to the hand-over it is refused."""
         with self._lock:
-            if self._committed or self._current is None or self._current.kind != "downloading":
-                return False
-            self._cancelled = True
+            kind = None if self._current is None else self._current.kind
+            if kind != "checking":
+                if self._committed or kind != "downloading":
+                    return False
+                self._cancelled = True
             self._current = None
             return True
 
     def dismiss(self):
-        if self._current is not None and self._current.kind in ("changelog", "unfinished"):
+        kind = None if self._current is None else self._current.kind
+        if kind in ("changelog", "unfinished"):
             finish_pending(self._settings_dir, self._download_dir)
-            self._current = None
+        elif kind not in ("up_to_date", "check_failed"):
+            return
+        self._current = None
 
     @staticmethod
     def _notes(text):
@@ -127,6 +165,25 @@ class UpdateViewModel:
     def _show(self, kind, **fields):
         offer = self._release
         self._current = UpdateState(kind, offer.version, self._running, self._notes(offer.notes), **fields)
+
+    def _manual_check(self, checking):
+        release, problem = None, None
+        try:
+            release = newer_release(self._client, checking.current)
+        except UpdateError as error:
+            problem = "update_check_offline" if error.kind == "offline" else "update_check_server"
+        except Exception:  # an unexpected failure must end in a message, never a bar that runs for ever
+            problem = "update_check_server"
+        with self._lock:
+            if self._current is not checking:  # cancelled, perhaps with a newer check already running
+                return
+            if problem is not None:
+                self._current = UpdateState("check_failed", "", checking.current, "", message=MESSAGES[problem])
+            elif release is None:
+                self._current = UpdateState("up_to_date", "", checking.current, "")
+            else:
+                self._release = release
+                self._show("offer")
 
     def _update(self):
         if not self._idle:

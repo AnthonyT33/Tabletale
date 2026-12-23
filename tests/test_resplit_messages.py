@@ -17,6 +17,10 @@ PLACEHOLDERS = {
     "voices_unknown": set(), "voices_from_campaign": set(), "voices_from_resplit": set(),
     "voices_check": set(), "voices_naming_hint": set(),
     "engine_notes_heading": set(),
+    "session_players_label": set(), "session_players_note": set(), "session_players_hint": set(),
+    "session_players_not_set": set(), "session_players_bad": set(), "session_players_not_saved": set(),
+    "session_players_audio_removed": set(), "session_players_result": {"players"},
+    "session_players_result_dm": {"players"}, "voices_from_session": set(),
 }
 NAMES_THE_BUTTON = ("resplit_cancelled", "resplit_failed", "resplit_no_token", "resplit_model_unavailable",
                     "resplit_campaign_file")
@@ -51,3 +55,11 @@ def test_the_button_label_and_the_next_steps_in_the_error_messages_are_fixed():
     assert "Re-split speakers" in texts["voices_check"]
     assert "Re-split speakers" in texts["voices_naming_hint"]
     assert "Re-split speakers" in texts["process_nothing_new"]
+
+
+def test_no_players_message_assumes_the_user_is_the_dungeon_master():
+    texts = messages()
+    keys = [key for key in PLACEHOLDERS if key.startswith("session_players") or key == "voices_from_session"]
+    for key in keys:
+        folded = " ".join(texts[key].split()).casefold()
+        assert "you, the" not in folded and "counting you" not in folded, key

@@ -1,6 +1,7 @@
 """The wizard's audio page, with no Qt: the device listing, the choices and the live sound test."""
 from app.messages import MESSAGES
 from app.viewmodel import METER_HOLD, meter_level
+from app.wizard_errors import Attempt
 from core.devices import DeviceError, DeviceList
 from core.levels import LevelTap
 from core.session import TRACKS
@@ -11,16 +12,17 @@ STALL_AFTER = 3.0  # seconds without a microphone block before the test is stopp
 
 
 def _notice_for(exc):
+    """The message key and its fields for a sound test that could not start."""
     if isinstance(exc, DeviceError):
         if exc.kind in ("no_mic", "no_output"):
-            return MESSAGES[f"audio_{exc.kind}"]
+            return f"audio_{exc.kind}", {}
         if exc.kind == "no_loopback":
-            return MESSAGES["audio_no_loopback"].format(device=exc.device)
+            return "audio_no_loopback", {"device": exc.device}
         if exc.kind == "open_failed":
             if exc.device:
-                return MESSAGES["audio_open_failed"].format(device=exc.device)
-            return MESSAGES["audio_open_failed_any"]
-    return MESSAGES["audio_test_failed"]
+                return "audio_open_failed", {"device": exc.device}
+            return "audio_open_failed_any", {}
+    return "audio_test_failed", {}
 
 
 def _options(names, default):
@@ -29,9 +31,10 @@ def _options(names, default):
 
 
 class AudioPage:
-    def __init__(self, deps, settings_dir):
+    def __init__(self, deps, settings_dir, on_error):
         self._deps = deps
         self._settings_dir = settings_dir
+        self._on_error = on_error
         self._requested = False
         self._listed = False
         self._names = {"mic": (), "output": ()}
@@ -48,7 +51,7 @@ class AudioPage:
             self._requested = True
             submit(lambda: self._deps.list_devices())
 
-    def devices_done(self, result):
+    def devices_done(self, result, attempt):
         if isinstance(result, DeviceList):
             self._names = {"mic": result.mics, "output": result.outputs}
             self._options = {"mic": _options(result.mics, result.default_mic),
@@ -65,6 +68,7 @@ class AudioPage:
             plain = (MESSAGES["audio_default_plain"],)
             self._options = {"mic": plain, "output": plain}
             self._notice = MESSAGES["audio_list_failed"]
+            attempt.report("audio_list_failed")
         self._listed = True
 
     def _choose(self, kind, i, active):
@@ -100,7 +104,11 @@ class AudioPage:
         except Exception as exc:
             if source is not None:
                 source.close()
-            self._notice = _notice_for(exc)
+            key, fields = _notice_for(exc)
+            self._notice = MESSAGES[key].format(**fields)
+            attempt = Attempt(self._on_error)
+            attempt.note(exc)
+            attempt.report(key)
             return
         self._source, self._tap, self._opened = source, tap, opened
         self._started = self._deps.clock()
@@ -110,9 +118,10 @@ class AudioPage:
         if source is not None:
             source.close()
 
-    def save(self):
+    def save(self, on_failure):
         self.stop_test()
-        return save_audio_devices(self._settings_dir, self._value("mic"), self._value("output"))
+        return save_audio_devices(self._settings_dir, self._value("mic"), self._value("output"),
+                                  on_failure=on_failure)
 
     def _stalled(self, now):
         mic = self._tap.latest()["mic"]
@@ -129,6 +138,7 @@ class AudioPage:
         if self._source is not None and self._stalled(self._deps.clock()):
             self.stop_test()
             self._notice = MESSAGES["audio_lost"].format(device=self._opened["mic"])
+            Attempt(self._on_error).report("audio_lost")
         testing = self._source is not None
         return dict(
             mic_options=self._options["mic"], output_options=self._options["output"],

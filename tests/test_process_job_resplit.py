@@ -28,7 +28,8 @@ def test_a_resplit_run_looks_for_the_typed_count_to_one_more_records_it_and_ends
 
     assert j.events()[-1] == {"type": "done"}
     assert [(c["min_speakers"], c["max_speakers"]) for c in j.rig.engines.diarize_calls] == [(4, 5)]
-    assert j.rig.read_json("work/diarization.json")["requested"] == {"min": 4, "max": 5, "source": "resplit"}
+    assert j.rig.read_json("work/diarization.json")["requested"] == {
+        "min": 4, "max": 5, "source": "resplit", "players": 4}
 
 
 @pytest.mark.parametrize("tail", [
@@ -71,7 +72,7 @@ def test_a_fresh_speaker_stage_sends_one_voices_line_after_the_speakers_stage_an
 
     events = j.events()
     voices = [e for e in events if e["type"] == "voices"]
-    assert voices == [{"type": "voices", "found": 2, "min": 4, "max": 5, "notes": 1}]
+    assert voices == [{"type": "voices", "found": 2, "min": 4, "max": 5, "notes": 1, "players": 4}]
     at = events.index(voices[0])
     assert events.index({"type": "stage", "stage": "speakers", "status": "done"}) < at
     assert at < events.index({"type": "done"})

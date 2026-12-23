@@ -100,6 +100,18 @@ MESSAGES = {
     "process_chime_not_saved": ("Couldn't change the sound setting. Check you can save files in the app's settings "
                                 "folder, then try again."),
     "process_running": "Processing {session}. This can take a long time. You can keep using your PC.",
+    "auto_process_label": "Process when I stop recording",
+    "auto_process_tip": ("When you press Stop recording, the app starts processing that session straight away.\n"
+                         "You can't record again until it finishes or you press Cancel.\n"
+                         "Imported and older sessions still wait for Process now."),
+    "auto_process_not_saved": ("Couldn't change the setting for processing after a recording. Check you can save "
+                               "files in the app's settings folder, then try again."),
+    "auto_process_running": ("Processing {session}. To record again, press Cancel. It started by itself when you "
+                             "stopped recording, and can take a long time."),
+    "auto_process_problem": ("Still playing? Start a new recording. Done? Press Process now. {session} wasn't "
+                             "processed: part of its recording stopped early."),
+    "auto_process_empty": ("Nothing was recorded in {session}, so there is nothing to process. Press Start "
+                           "recording to try again."),
     "process_step_starting": "Getting ready…",
     "process_step_load_speech_model": "Loading the speech model…",
     "process_step_read_mic_audio": "Reading your microphone recording…",
@@ -197,8 +209,8 @@ MESSAGES = {
     "check_waiting_mic": "Checking your microphone: say something.",
     "check_waiting_table": "Checking the game audio: make sure Roll20 is playing.",
     "check_fail_mic": "No sound from your microphone yet. Check it is plugged in and not muted.",
-    "check_fail_table": ("No game audio yet. Make sure Roll20 is playing through your headphones. "
-                         "If nobody has spoken yet, this is fine."),
+    "check_fail_table": ("No game audio yet. Check Roll20 plays through your headphones. Fine if nobody has "
+                         "spoken."),
     "silent_mic": ("No sound from your microphone for 5 minutes while the game audio is active. "
                    "Check your mic isn't muted or unplugged."),
     "silent_table": ("No game audio for 5 minutes while your microphone is active. "
@@ -242,8 +254,16 @@ MESSAGES = {
     "finish_failed": ("Couldn't mark the session from {session} as finished. Check the drive, then "
                       "choose the campaign again."),
     "notes_for": "Notes for {session}",
-    "notes_failed": ("Couldn't save your notes for {session}. Check the drive has free space and that "
-                     "you can save files there."),
+    "notes_failed": ("Still trying to save your notes for {session}. Check the drive is connected and has "
+                     "free space."),
+    "notes_saving": "Saving…",
+    "notes_saved_at": "Saved at {time}",
+    "notes_saved": "Saved",
+    "notes_not_saved": "Not saved. Retrying…",
+    "notes_purpose": ("Optional notes help your AI spell names right. Share… adds them to the players' file. "
+                      "Edit later in AI hand-off."),
+    "notes_close_confirm": ("Your notes for {sessions} couldn't be saved. If you close now, the latest changes "
+                            "are lost. Close anyway?"),
     "notes_unreadable": ("Couldn't open the saved notes for {session}, so the notes box is off for "
                          "that session to keep them safe. Check session_notes.md in that session's "
                          "folder."),
@@ -407,6 +427,13 @@ MESSAGES = {
     "naming_clip_failed": ("Couldn't play this clip. Check your speakers or headphones are plugged in and "
                            "turned on, then press Play again."),
     "naming_clip_position": "Clip {number} of {count}",
+    "naming_mic_title": "This PC's microphone",
+    "naming_mic_from_settings": "Name taken from the campaign's settings",
+    "naming_mic_set": "Name set for this session",
+    "naming_mic_note": ("In this session's transcript, everything from this microphone appears under this name. "
+                        "Other sessions don't change, and this voice isn't remembered."),
+    "naming_mic_clip_failed": ("Couldn't get this clip from the recording. Check that the session's audio files "
+                               "are still there and the drive has free space, then press Play again."),
     "naming_unreadable": ("The voices for this session couldn't be read. Process the session again, "
                           "then press Name the voices."),
     "naming_voiceprints_unreadable": ("The saved voices for this campaign couldn't be read "
@@ -491,6 +518,10 @@ MESSAGES = {
                               "finish."),
     "reclaim_failed": ("Something went wrong and the recording may be only partly changed. Choose the same "
                        "option again; if it keeps failing, restart the app."),
+    "process_log_button": "See the log",
+    "process_log_tip": "Opens this run's technical log, usually in Notepad. It is saved at:\n{path}",
+    "process_exit_code": "Error code: {code}.",
+    "process_log_open_failed": "Couldn't open the log. It is the file processing-log.txt in the session's work folder.",
     "share_button": "Share…",
     "share_title": "Share {session}",
     "share_intro": ("Saves one .zip file you can send to your players. It holds the transcript, the "
@@ -519,15 +550,13 @@ MESSAGES = {
     "handoff_title": "AI hand-off for {session}",
     "handoff_session_tab": "This session",
     "handoff_campaign_tab": "Whole campaign",
-    "handoff_notes_label": ("Notes for this session (names, places and items as they are spelled in "
-                            "the game):"),
-    "handoff_notes_save": "Save notes",
-    "handoff_notes_saved": "Notes saved.",
+    "handoff_notes_label": "Notes for this session (names, places and items as spelled in the game):",
+    "handoff_notes_purpose": "Copy for your AI includes these notes. Share… adds them to the players' file.",
     "handoff_notes_unreadable": ("The notes for {session} couldn't be read, so they can't be edited here. "
                                  "Fix or delete session_notes.md in the session folder, then open this "
                                  "window again."),
-    "handoff_notes_failed": ("Couldn't save the notes in {folder}. Check you can save files there, then "
-                             "try again. Your text is still in the box."),
+    "handoff_notes_failed": ("Couldn't save the notes in {folder}. Check you can save files there. The app keeps "
+                             "trying, and your text is still in the box."),
     "handoff_assistant_label": "Which AI assistant do you use?",
     "handoff_other_name": "Other",
     "handoff_other_guide": ("Start a new chat in your assistant, paste what you copied with Ctrl+V and send "
@@ -717,6 +746,20 @@ MESSAGES = {
     "voices_unknown": "The number of voices found couldn't be read.",
     "voices_from_campaign": "The number to look for comes from this campaign's settings.",
     "voices_from_resplit": "The number to look for was typed in Re-split speakers.",
+    "voices_from_session": "The number to look for comes from this session's number of players.",
+    "session_players_label": "Players this session",
+    "session_players_note": "not counting\nthe DM",
+    "session_players_hint": ("How many players were at this session, not counting the Dungeon Master.\n"
+                             "It starts at the campaign's number and is saved for this session only."),
+    "session_players_not_set": "Not set",
+    "session_players_bad": ("Type how many players were at this session as a whole number from 1 to 19. Don't "
+                            "count the Dungeon Master."),
+    "session_players_not_saved": ("Couldn't save the number of players. Check that the drive has free space and "
+                                  "you can save files in the session's folder, then try again."),
+    "session_players_audio_removed": ("This session's recording was deleted to save space, so the app can't look "
+                                      "for voices again."),
+    "session_players_result": "Players this session: {players}.",
+    "session_players_result_dm": "Players this session: {players}, plus the Dungeon Master.",
     "voices_check": "To see why, or to try another number, press Re-split speakers.",
     "voices_naming_hint": ("If two people were joined into one voice, close this and press Re-split speakers "
                            "on the Process tab."),
@@ -775,25 +818,43 @@ MESSAGES = {
     "update_cancel": "Cancel",
     "update_closing": "Closing Tabletale to install the update...",
     "update_failed_title": "Tabletale wasn't updated",
-    "update_offline": ("The update couldn't be downloaded. Check your internet connection, then close and "
-                       "reopen Tabletale to try again."),
-    "update_server": ("The update site isn't answering right now, so nothing was downloaded. Close Tabletale "
-                      "and try again later."),
-    "update_mismatch": ("The download was damaged, so nothing was installed. Close and reopen Tabletale to "
-                        "download it again."),
+    "update_offline": ("The update couldn't be downloaded. Check your internet connection, then open Setup and "
+                       "choose Check for updates."),
+    "update_server": ("The update site isn't answering right now, so nothing was downloaded. Try again later: "
+                      "open Setup and choose Check for updates."),
+    "update_mismatch": ("The download was damaged, so nothing was installed. To download it again, open Setup "
+                        "and choose Check for updates."),
     "update_disk": ("The update couldn't be saved on this PC, so nothing was installed. Free up some disk "
-                    "space, then close and reopen Tabletale."),
-    "update_launch_failed": ("The installer couldn't be started, so nothing was installed. Close and reopen "
-                             "Tabletale to try again."),
+                    "space, then open Setup and choose Check for updates."),
+    "update_launch_failed": ("The installer couldn't be started, so nothing was installed. To try again, open "
+                             "Setup and choose Check for updates."),
     "update_busy": ("Tabletale is busy recording or processing, so it can't update now. When that's done, "
-                    "close and reopen Tabletale to update."),
+                    "open Setup and choose Check for updates."),
     "update_close": "Close",
     "update_no_notes": "No notes came with this version.",
     "changelog_title": "What's new in Tabletale {version}",
     "changelog_done": "The update is installed and ready to use.",
     "update_unfinished_title": "The update didn't finish",
     "update_unfinished": ("Tabletale wasn't updated to {version}, so you still have {current}. Your campaigns "
-                          "are safe. To try again, close every Tabletale window first, then choose Update the "
-                          "next time Tabletale offers it."),
+                          "are safe. To try again, close any other Tabletale windows, then open Setup and choose "
+                          "Check for updates."),
     "update_ok": "OK",
+    "update_menu_check": "Check for updates",
+    "update_menu_startup": "Check for updates when Tabletale starts",
+    "update_checking_title": "Checking for updates...",
+    "update_none_title": "Tabletale is up to date",
+    "update_none": "You have {current}. There is no newer version.",
+    "update_check_failed_title": "Couldn't check for updates",
+    "update_check_offline": ("Tabletale couldn't reach the update site. Check your internet connection, then open "
+                             "Setup and choose Check for updates."),
+    "update_check_server": ("The update site didn't give a usable answer, so Tabletale can't tell if there's a "
+                            "newer version. Try again later: open Setup and choose Check for updates."),
+    "update_startup_not_saved": ("Couldn't change the update setting. Check you can save files in the app's "
+                                 "settings folder, then try again."),
+    "diagnostics_button": "Copy diagnostics",
+    "diagnostics_tip": ("Copies details of the app, Windows, your graphics card and the last error, to paste "
+                        "into a problem report.\nNothing is sent. It never includes transcripts, audio or names."),
+    "diagnostics_working": "Collecting the details…",
+    "diagnostics_copied": "Copied. Paste it into your message about the problem.",
+    "diagnostics_failed": "Couldn't copy the diagnostics. Press Copy diagnostics to try again.",
 }

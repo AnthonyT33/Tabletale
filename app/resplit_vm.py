@@ -6,6 +6,7 @@ from app.messages import MESSAGES
 from app.voice_count import notes_text, voices_text
 from app.voice_sample_vm import VoiceSampleViewModel, status_text
 from core.session import MANIFEST
+from core.session_players import unused_headcount
 from core.speaker_count import parse_voice_count, read_speaker_run
 
 CONFIRM = "resplit_confirm"
@@ -50,7 +51,10 @@ def _default_sample(campaign_dir):
     return VoiceSampleViewModel(campaign_dir, decoder=AvDecoder(), encoder=FlacEncoder())
 
 
-def _prefill(run):
+def _prefill(session_dir, run):
+    pending = unused_headcount(session_dir)
+    if pending is not None:
+        return str(pending)
     if run.requested is not None and run.requested.low >= 1:
         return str(run.requested.low)
     return "" if not run.found else str(run.found)
@@ -75,7 +79,7 @@ class ResplitViewModel:
         self._voices, self._alert = voices_text(run)
         self._notes = notes_text(run)
         self._help = MESSAGES[_help_key(source) if count is None else "resplit_help_split"]
-        self._text = _prefill(run) if count is None else str(count)
+        self._text = _prefill(session_dir, run) if count is None else str(count)
         self._count = None
         self._notice = ""
         self._modal = None

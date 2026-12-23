@@ -12,7 +12,9 @@ from core.handoff import MIC, build_handoff, build_transcript
 from core.memory_select import memory_for_handoff
 from core.memory_store import CampaignMemoryError
 from core.memory_voice import link_character_voices
+from core.mic_person import mic_person
 from core.session import MANIFEST, is_single_component, read_notes
+from core.session_players import players_in_effect
 from core.speaker_count import MAX_TYPED_VOICES, relevant_notes, table_headcount, voice_range
 from core.transcript import table_utterances
 from core.voice_clips import clip_name, pick_clips, remove_clips
@@ -202,7 +204,11 @@ class Processor:
         if not token:
             raise ProcessingError("no_token", "Speaker identification needs a Hugging Face token. See README, step 4.")
         self._emit(3, "find_speakers")
-        low, high = voice_range(table_headcount(fc, manifest) if resplit is None else resplit)
+        players, source = players_in_effect(self.session_dir, fc)
+        if resplit is None:
+            low, high = voice_range(table_headcount({"num_table_speakers": players}, manifest))
+        else:
+            (low, high), source = voice_range(resplit), "resplit"
         turns, labels, centroids, notes = self.engines.diarize(
             table, token=token, device=fc["device"], min_speakers=low, max_speakers=high,
             on_progress=self._engine_progress)
@@ -211,11 +217,11 @@ class Processor:
         if resplit is not None:
             self._checkpoint()
         notes = list(relevant_notes(notes))
-        record = {"min": low, "max": high, "source": "campaign" if resplit is None else "resplit"}
+        record = {"min": low, "max": high, "source": source, "players": players}
         self._save_speakers(table, turns, labels, centroids,
                             {"requested": record, "engine_notes": notes, **extra})
         self._emit(0, "speakers", "done")
-        self._emit(2, "voices", {"found": len(labels), "min": low, "max": high, "notes": notes})
+        self._emit(2, "voices", {"found": len(labels), "notes": notes, **record})
 
     def _voice_sample(self, manifest, token, fc, labels, centroids):
         """The `voice_sample` record for an import in a campaign with a DM sample, or None when none applies."""
@@ -280,7 +286,7 @@ class Processor:
                 self._emit(2, "voiceprints_saved", sorted(set(saved)))
         atomic_write_json(f["speakers"], speakers)
         table_utts = table_utterances(words, turns, speakers)
-        rows, text = build_transcript(sd.name, mic_utts, table_utts, speakers, self.cfg["session"]["my_name"])
+        rows, text = build_transcript(sd.name, mic_utts, table_utts, speakers, mic_person(sd, self.cfg))
         atomic_write_text(sd / "transcript.md", text)
         atomic_write_json(sd / "transcript.json", rows)
         notes = self.notes_path.read_text(encoding="utf-8") if self.notes_path.exists() else None

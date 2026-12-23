@@ -20,6 +20,8 @@ PLACEHOLDERS = {
     "naming_player_label": set(), "naming_character_label": set(), "naming_character_placeholder": set(),
     "naming_stop": set(), "naming_character_without_player": {"title", "character"},
     "naming_clip_position": {"number", "count"},
+    "naming_mic_title": set(), "naming_mic_from_settings": set(), "naming_mic_set": set(),
+    "naming_mic_note": set(), "naming_mic_clip_failed": set(),
 }
 REMOVED = ("naming_as_character", "naming_new_character", "naming_new_character_prompt", "naming_bad_character")
 AFTER_A_RELABEL = ("naming_save_stopped", "naming_notes_unreadable", "naming_campaign_file")
@@ -61,3 +63,12 @@ def test_the_new_character_popup_wording_is_gone():
     from app.messages import MESSAGES
     for key in REMOVED:
         assert key not in MESSAGES, key
+
+
+def test_the_microphone_wording_never_assumes_who_is_at_the_microphone():
+    from app.messages import MESSAGES
+    for key in (k for k in PLACEHOLDERS if k.startswith("naming_mic_")):
+        text = MESSAGES[key]
+        assert "DM" not in text, key
+        assert "dungeon master" not in text.casefold(), key
+        assert "your voice" not in text.casefold(), key

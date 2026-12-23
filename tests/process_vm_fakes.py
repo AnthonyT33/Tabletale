@@ -1,6 +1,7 @@
 """A scripted runner and a view-model harness over the shared session tree."""
 import json
 
+from process_job_fakes import make_app_dir
 from session_tree import EXPECTED, build_sl1
 
 ORDER = [name for name, _ in EXPECTED]
@@ -49,6 +50,11 @@ class FakeRunner:
         self.start_error = start_error
         self.queued = []
         self.finished = False
+        self.log_path = None
+        self.code = None
+
+    def exit_code(self):
+        return self.code
 
     def start(self, session_dir, settings_dir, relabel=False, resplit=None):
         if self.on_start is not None:
@@ -104,7 +110,8 @@ UNSET = object()
 
 class Harness:
     def __init__(self, tmp_path, *, tree=True, recording=False, naming=False, viewer=False,
-                 handoff=False, finished=False, resplit=False, chime=UNSET, settings=None):
+                 handoff=False, finished=False, resplit=False, chime=UNSET, settings=None,
+                 open_file=False, log_path=None, players=False, real_resplit=False, on_error=None):
         from app.process_vm import ProcessViewModel
         self.campaign = tmp_path / "Camp"
         self.settings_dir = tmp_path / "settings"
@@ -132,11 +139,23 @@ class Harness:
         self.handoff_result = object()
         self.resplit_calls = []
         self.resplit_result = object()
+        self.real_resplit = real_resplit
+        self.app_dir = tmp_path / "app"
+        self.log_path = log_path
+        self.opened = []
+        self.open_result = True
+        self.open_error = None
         extra = {"make_naming": self.make_naming} if naming else {}
+        if open_file:
+            extra["open_file"] = self.open_file
+        if on_error is not None:
+            extra["on_error"] = on_error
         if chime is not UNSET:
             extra["chime"] = chime
         if resplit:
             extra["make_resplit"] = self.make_resplit
+        if players:
+            extra["players"] = self.make_players()
         if viewer:
             extra["make_viewer"] = self.make_viewer
         if handoff:
@@ -149,10 +168,22 @@ class Harness:
         self.vm = ProcessViewModel(self.settings_dir, self.make_runner, lambda: self.dir,
                                    lambda: self.recording, **extra)
 
+    def make_players(self):
+        from app.players_box import PlayersBox
+        if not self.app_dir.exists():
+            make_app_dir(self.app_dir)
+        return PlayersBox(self.app_dir)
+
     def on_finished(self, folder):
         self.finished_calls.append(folder)
         if self.finished_hook is not None:
             self.finished_hook(folder)
+
+    def open_file(self, path):
+        self.opened.append(path)
+        if self.open_error is not None:
+            raise self.open_error
+        return self.open_result
 
     def make_naming(self, session_dir, campaign_dir, on_saved, *extra):
         self.naming_calls.append((session_dir, campaign_dir, on_saved))
@@ -169,6 +200,9 @@ class Harness:
 
     def make_resplit(self, session_dir, on_start):
         self.resplit_calls.append((session_dir, on_start))
+        if self.real_resplit:
+            from app.resplit_vm import ResplitViewModel
+            return ResplitViewModel(session_dir, on_start)
         return self.resplit_result
 
     def start_resplit(self, name="S1", count=4):
@@ -184,6 +218,7 @@ class Harness:
 
     def make_runner(self):
         self.runners.append(FakeRunner(self.start_error, self.start_hook))
+        self.runners[-1].log_path = self.log_path
         return self.runners[-1]
 
     @property

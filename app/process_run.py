@@ -29,10 +29,13 @@ def settle_bars(bars, finished_ok):
 
 
 class Run:
-    """What one running child has reported so far; `mode` is "process", "relabel" or "resplit"."""
+    """What one running child has reported so far; `mode` is "process", "relabel" or "resplit".
 
-    def __init__(self, runner, session, mode):
-        self.runner, self.session, self.mode = runner, session, mode
+    `automatic` marks a process run started by stopping the recording.
+    """
+
+    def __init__(self, runner, session, mode, automatic=False):
+        self.runner, self.session, self.mode, self.automatic = runner, session, mode, automatic
         self.terminal = None
         self.voices = None
         self.stages = {}
@@ -40,6 +43,7 @@ class Run:
         self.tracker = StepTracker()
         self.estimate = RunEstimate()
         self.cancel_at = None
+        self.exit_code = None
         self.killed = False
         self.stopped = False
 

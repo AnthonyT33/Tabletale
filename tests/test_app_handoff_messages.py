@@ -2,8 +2,8 @@ import string
 
 PLACEHOLDERS = {
     "handoff_button": set(), "handoff_title": {"session"}, "handoff_session_tab": set(),
-    "handoff_campaign_tab": set(), "handoff_notes_label": set(), "handoff_notes_save": set(),
-    "handoff_notes_saved": set(), "handoff_notes_unreadable": {"session"},
+    "handoff_campaign_tab": set(), "handoff_notes_label": set(), "handoff_notes_purpose": set(),
+    "handoff_notes_unreadable": {"session"},
     "handoff_notes_failed": {"folder"}, "handoff_assistant_label": set(),
     "handoff_other_name": set(), "handoff_other_guide": set(), "handoff_copy": set(),
     "handoff_copied": set(), "handoff_copied_file_failed": {"path"},

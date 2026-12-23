@@ -1,9 +1,11 @@
 """All behaviour of the AI hand-off dialog, with no Qt: the view calls these methods and renders `state`."""
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.messages import MESSAGES
+from app.notes_draft import NotesDraft
 from core.campaign import CampaignFileError
 from core.fileio import atomic_write_text
 from core.handoff_files import (CAMPAIGN_NOTES_FILE, HANDOFF_FILE, PROMPT_FILE, campaign_party, handoff_text,
@@ -40,11 +42,19 @@ def load_guides(path):
         return ()
 
 
+def make_handoff_vm(recorder, session_dir, campaign_dir, **seams):
+    """The dialog's view-model, wired so only one of it and the Record card holds this session's unsaved notes."""
+    recorder.sync_notes(session_dir)
+    return HandoffViewModel(session_dir, campaign_dir, unsaved_notes=recorder.unsaved_notes(session_dir),
+                            on_notes_saved=recorder.notes_saved, **seams)
+
+
 @dataclass(frozen=True)
 class HandoffState:
     title: str = ""
     notes: str = ""
     notes_enabled: bool = False
+    notes_status: str = ""
     assistants: tuple = ()
     assistant: int = 0
     guide: str = ""
@@ -59,11 +69,12 @@ class HandoffState:
 
 
 class HandoffViewModel:
-    """`copy_text(text)` puts text on the clipboard and says whether it worked; `now()` is the clock;
-    `on_notes_saved(session_dir)` is told after the session notes file changes."""
+    """`copy_text(text)` puts text on the clipboard and says whether it worked; `now()` is the wall clock and
+    `monotonic()` times the autosave; `on_notes_saved(session_dir)` is told after the session notes file changes;
+    `unsaved_notes` is text for this session that another editor could not save."""
 
     def __init__(self, session_dir, campaign_dir, *, app_dir, settings_dir, guides, copy_text, now,
-                 on_notes_saved):
+                 on_notes_saved, unsaved_notes=None, monotonic=time.monotonic):
         session_dir, campaign_dir = Path(session_dir), Path(campaign_dir)
         if session_dir.resolve().parent != campaign_dir.resolve() / "sessions":
             raise ValueError(f"{session_dir} is not a session of {campaign_dir}")
@@ -71,14 +82,14 @@ class HandoffViewModel:
         self.app_dir, self.settings_dir = Path(app_dir), Path(settings_dir)
         self._options = tuple(guides) + (OTHER,)
         self._copy_text, self._now, self._on_notes_saved = copy_text, now, on_notes_saved
+        self._monotonic = monotonic
         self._modal = None
         self._paste = ""
         notices = []
-        self._notes, self._notes_saved, self._notes_enabled = "", "", True
+        self._draft = None  # stays None, and the box off, when the notes file can't be read
         try:
-            self._notes = self._notes_saved = read_notes(session_dir)
+            self._draft = NotesDraft(session_dir, read_notes(session_dir), unsaved_notes, monotonic())
         except (OSError, ValueError):
-            self._notes_enabled = False
             notices.append(MESSAGES["handoff_notes_unreadable"].format(session=session_dir.name))
         failure = self._load_prompt()
         if failure:
@@ -108,9 +119,11 @@ class HandoffViewModel:
 
     def state(self):
         custom = self._is_custom()
+        draft = self._draft
         return HandoffState(
             title=MESSAGES["handoff_title"].format(session=self.session_dir.name),
-            notes=self._notes, notes_enabled=self._notes_enabled,
+            notes=draft.text if draft else "", notes_enabled=draft is not None,
+            notes_status=draft.status() if draft else "",
             assistants=tuple(option[1] for option in self._options), assistant=self._assistant,
             guide=self._options[self._assistant][2],
             prompt=self._prompt, prompt_enabled=self._prompt_enabled, prompt_custom=custom,
@@ -118,33 +131,56 @@ class HandoffViewModel:
             modal_text=MESSAGES[self._modal] if self._modal else "")
 
     def edit_notes(self, text):
-        self._notice = ""
-        if self._notes_enabled:
-            self._notes = text
+        if self._draft is not None:
+            self._draft.edit(text, self._monotonic())
+        self._notice = self._notice_after_typing()
 
     def edit_prompt(self, text):
-        self._notice = ""
+        self._notice = self._notice_after_typing()
         if self._prompt_enabled:
             self._prompt = text
 
     def edit_paste(self, text):
-        self._notice = ""
+        self._notice = self._notice_after_typing()
         self._paste = text
+
+    def _notice_after_typing(self):
+        """Typing clears the notice, except the one saying the notes are still not saved."""
+        return self._notes_failure() if self._draft is not None and self._draft.failed else ""
 
     def save_notes(self):
         """Save changed notes; False only when the save failed."""
         self._notice = ""
-        if not self._notes_enabled or self._notes == self._notes_saved:
-            return True
-        try:
-            save_notes(self.session_dir, self._notes)
-        except (OSError, ValueError):
-            self._notice = MESSAGES["handoff_notes_failed"].format(folder=self.session_dir)
+        if self._write_notes() is False:
+            self._notice = self._notes_failure()
             return False
-        self._notes_saved = self._notes
-        self._on_notes_saved(self.session_dir)
-        self._notice = MESSAGES["handoff_notes_saved"]
         return True
+
+    def flush_notes(self):
+        """Save without a press; the notice changes only when saving starts or stops failing."""
+        was_failing = self._draft is not None and self._draft.failed
+        written = self._write_notes()
+        if written is False and not was_failing:
+            self._notice = self._notes_failure()
+        elif written and self._notice == self._notes_failure():
+            self._notice = ""
+
+    def tick(self):
+        """Autosave the notes when due."""
+        if self._draft is not None and self._draft.due(self._monotonic()):
+            self.flush_notes()
+
+    def _write_notes(self):
+        """Write unsaved notes and report a write; returns as `NotesDraft.save` does."""
+        if self._draft is None:
+            return None
+        written = self._draft.save(save_notes, self._now, self._monotonic())
+        if written:
+            self._on_notes_saved(self.session_dir)
+        return written
+
+    def _notes_failure(self):
+        return MESSAGES["handoff_notes_failed"].format(folder=self.session_dir)
 
     def choose_assistant(self, index):
         if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(self._options):

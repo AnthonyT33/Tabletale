@@ -6,7 +6,7 @@ import pytest
 DEFAULTS = {"live_transcript": None, "wizard_done": [],
             "live_tier": None, "final_tier": None, "data_root": None, "mic_device": "",
             "speaker_device": "", "assistant": None, "update_skipped": None,
-            "done_chime": False}
+            "done_chime": False, "auto_process": False, "startup_update_check": True}
 ABS = str(Path(__file__).resolve().parent / "dnd-data")
 
 
@@ -268,4 +268,35 @@ def test_done_chime_round_trips_beside_other_keys_and_rejects_a_non_bool_without
     before = path.read_bytes()
     with pytest.raises(ValueError):
         update_settings(tmp_path, done_chime="yes")
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("stored, expected", [
+    pytest.param(None, False, id="no-file"),
+    pytest.param('{"auto_process": true}', True, id="true"),
+    pytest.param('{"auto_process": "yes"}', False, id="string"),
+    pytest.param('{"auto_process": 1}', False, id="number"),
+    pytest.param('{"auto_process": null}', None, id="null"),
+])
+def test_process_on_stop_is_on_only_for_a_stored_true(tmp_path, stored, expected):
+    from core.settings import load_settings
+    if stored is not None:
+        (tmp_path / "settings.json").write_text(stored, encoding="utf-8")
+    assert load_settings(tmp_path)["auto_process"] is expected
+
+
+def test_process_on_stop_round_trips_beside_other_settings_and_refuses_a_non_bool(tmp_path):
+    from core.settings import load_settings, update_settings
+    path = tmp_path / "settings.json"
+    path.write_text('{"done_chime": true, "future_key": 7}', encoding="utf-8")
+    for on in (True, False):
+        assert update_settings(tmp_path, auto_process=on)["auto_process"] is on
+        assert load_settings(tmp_path)["auto_process"] is on
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert (on_disk["done_chime"], on_disk["future_key"]) == (True, 7)
+    before = path.read_bytes()
+
+    with pytest.raises(ValueError):
+        update_settings(tmp_path, auto_process="yes")
+
     assert path.read_bytes() == before

@@ -213,7 +213,7 @@ def notes_tmp_is_a_directory(rig):
 
 
 @pytest.mark.parametrize("prepare, typed, saves, expected_bytes, notice", [
-    pytest.param(None, "Zoë\r\nDoor", True, "Zoë\nDoor".encode("utf-8"), "handoff_notes_saved",
+    pytest.param(None, "Zoë\r\nDoor", True, "Zoë\nDoor".encode("utf-8"), "",
                  id="edit-then-save"),
     pytest.param(None, None, False, "Straße\n".encode("utf-8"), "", id="save-without-an-edit"),
     pytest.param(None, "Straße\n", False, "Straße\n".encode("utf-8"), "",

@@ -66,7 +66,7 @@ class CampaignPage:
     def _shown_on_call(self):
         return self._on_call if self._on_call is not None else str(default_on_call(self._rows))
 
-    def save(self):
+    def save(self, attempt):
         """Create or reuse the folder, write its campaign file, mark the step done: "ok", "failed" or "refused"."""
         self._notice = ""
         try:
@@ -81,13 +81,17 @@ class CampaignPage:
         root = effective_data_root(load_settings(self._settings_dir), self._default_data_root)
         try:
             folder = create_campaign(root, name)
-        except OSError:
+        except OSError as exc:
+            attempt.note(exc)
+            attempt.report("campaign_failed")
             return self._refuse("campaign_failed", path=root)
         try:
             save_campaign(folder, party, on_call, glossary)
-        except OSError:
+        except OSError as exc:
+            attempt.note(exc)
+            attempt.report("players_save_failed")
             return self._refuse("players_save_failed", path=folder)
-        result = mark_done(self._settings_dir, "campaign")
+        result = mark_done(self._settings_dir, "campaign", on_failure=attempt.note)
         if result == "ok":
             self.saved = folder.name
         return result

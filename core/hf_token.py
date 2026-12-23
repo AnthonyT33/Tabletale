@@ -4,6 +4,8 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 
+from core.install import ignore_failure
+
 KEYRING_SERVICE = "Tabletale"
 LEGACY_KEYRING_SERVICE = "DnD Transcriber"
 KEYRING_USER = "huggingface"
@@ -130,7 +132,7 @@ def _role(whoami):
     return access.get("role") if isinstance(access, dict) else None
 
 
-def check_token(raw, hub, store):
+def check_token(raw, hub, store, on_failure=ignore_failure):
     """Verify a pasted token against the account and both gated models; store it only if all pass."""
     token = raw.strip()
     if not _TOKEN_FORMAT.fullmatch(token):
@@ -138,30 +140,36 @@ def check_token(raw, hub, store):
     try:
         whoami = hub.whoami(token)
     except HubError as exc:
+        on_failure(exc)
         return TokenResult({"unauthorized": "token_unknown",
                             "offline": "token_no_internet"}.get(exc.kind, "token_unexpected"))
     role = _role(whoami)
 
-    outcomes = {}
+    outcomes, causes = {}, {}
     for repo in REPOS:
         try:
             hub.fetch_config(repo, token)
             outcomes[repo] = "ok"
         except HubError as exc:
             outcomes[repo] = "other" if exc.kind == "unauthorized" else exc.kind
+            causes.setdefault(outcomes[repo], exc)
     kinds = list(outcomes.values())
     gated = tuple(repo for repo in REPOS if outcomes[repo] == "gated")
     if "offline" in kinds:
+        on_failure(causes["offline"])
         return TokenResult("token_no_internet")
     if "other" in kinds:
+        on_failure(causes["other"])
         return TokenResult("token_unexpected")
     if gated:
+        on_failure(causes["gated"])
         if role == "fineGrained" and "ok" not in kinds:
             return TokenResult("token_fine_grained")
         return TokenResult("token_terms", repos=gated)
     try:
         store.set_password(KEYRING_SERVICE, KEYRING_USER, token)
-    except Exception:
+    except Exception as exc:
+        on_failure(exc)
         return TokenResult("token_store_failed")
     return TokenResult("token_ok", masked=mask_token(token))
 

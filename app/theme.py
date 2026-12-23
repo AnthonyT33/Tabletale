@@ -325,6 +325,15 @@ _RULES_AFTER_FIELDS = (
     ("QMenu::item", "padding: 6px 24px 6px 12px;"),
     ("QMenu::item:selected", "color: {text}; background-color: {teal_deep};"),
     ("QMenu::item:disabled", "color: {text_muted}; background-color: {field};"),
+    ("QMenu#setupMenu::item", "padding: 6px 24px 6px 20px;"),
+    # the indicator rules' order decides which look wins: checked, then selected, then disabled
+    ("QMenu::indicator", "width: 18px; height: 18px; border: 1px solid {edge}; border-radius: {r_xs}px; "
+     "background-color: {field}; subcontrol-origin: padding; subcontrol-position: left center; left: 12px;"),
+    ("QMenu::indicator:checked", "background-color: {gold}; border: 1px solid {gold_pressed}; "
+     "image: url(\"{check_mark}\");"),
+    ("QMenu::indicator:selected", "border: 1px solid {text};"),
+    ("QMenu::indicator:disabled", "background-color: {field}; border: 1px solid {edge};"),
+    ("QMenu::indicator:checked:disabled", "background-color: {divider_gold}; border: 1px solid {edge};"),
     ("QMenu::separator", "height: 1px; background-color: {divider}; margin: 6px 8px;"),
 
     ("QScrollArea", "background-color: transparent; border: 0;"),
@@ -353,7 +362,8 @@ _ALL_RULES = (*_RULES, *_field_rules("QLineEdit"), *_field_rules("QPlainTextEdit
               *_RULES_AFTER_FIELDS)
 
 _SUBSTITUTIONS = {**COLOURS, **{f"r_{name}": px for name, px in RADII.items()},
-                  "chevron_down": (ASSETS_DIR / "images" / "chevron-down.png").as_posix()}
+                  "chevron_down": (ASSETS_DIR / "images" / "chevron-down.png").as_posix(),
+                  "check_mark": (ASSETS_DIR / "images" / "check.png").as_posix()}
 _FONT_PLACEHOLDER = re.compile(r"\{font_(\w+)\}")
 
 
