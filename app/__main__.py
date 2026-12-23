@@ -1,10 +1,12 @@
 """Starts the recording window: python -m app."""
 import os
+import subprocess
 import sys
 import tempfile
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMessageBox
@@ -16,6 +18,7 @@ from app.handoff_dialog import copy_to_clipboard
 from app.handoff_vm import load_guides, make_handoff_vm
 from app.home_vm import HomeViewModel
 from app.import_vm import ImportViewModel
+from app.local_ai_vm import LocalAiViewModel
 from app.messages import MESSAGES
 from app.naming_mic import open_mic_track
 from app.naming_vm import NamingViewModel
@@ -36,12 +39,13 @@ from app.viewmodel import RecordingViewModel
 from app.window import RecordingWindow
 from app.wizard_vm import WizardDeps, WizardViewModel, data_root_for, needs_wizard
 from app.wizard_window import WizardDialog
+from core.ai_files import free_space, local_ai_dir
 from core.devices import PyAudioSource, enumerate_devices
 from core.engines import Engines
-from core.hardware import probe_gpu
+from core.hardware import probe_gpu, probe_ram_mb
 from core.hf_token import HubClient, KeyringStore
 from core.importer import AvDecoder
-from core.install import UvInstaller
+from core.install import CREATE_NO_WINDOW, UvInstaller
 from core.model_download import ModelFetcher
 from core.playback import ClipPlayer
 from core.recorder import FlacEncoder
@@ -95,6 +99,16 @@ def _update_wiring(settings_dir):
     """The startup update prompt's view-model; its check and download run on their own worker."""
     return UpdateViewModel(settings_dir, project_root(), UrllibClient(), ThreadPoolExecutor(max_workers=1).submit,
                            Path(tempfile.gettempdir()) / DOWNLOAD_DIR_NAME, launch_detached, sys.platform)
+
+
+def _local_ai_wiring(on_error):
+    """The Local AI dialog's view-model; its check and download run on their own worker."""
+    return LocalAiViewModel(
+        local_ai_dir(os.environ, Path.home()), client=UrllibClient(),
+        submit=ThreadPoolExecutor(max_workers=1).submit,
+        probe_gpu=partial(probe_gpu, run=partial(subprocess.run, creationflags=CREATE_NO_WINDOW)),
+        cpu_count=os.cpu_count, probe_ram_mb=probe_ram_mb, free_bytes=free_space, platform=sys.platform,
+        on_error=on_error)
 
 
 def _diagnostics_wiring(settings_dir):
@@ -171,7 +185,8 @@ def main():
     window = RecordingWindow(vm, run_setup=lambda mode, step: run_setup(
         vm, launch, settings_dir, default_root, mode, step), process_vm=process_vm,
         encyclopedia_vm=EncyclopediaViewModel(), home_vm=HomeViewModel(),
-        update_vm=_update_wiring(settings_dir), diagnostics_vm=diagnostics_vm)
+        update_vm=_update_wiring(settings_dir), diagnostics_vm=diagnostics_vm,
+        local_ai_vm=_local_ai_wiring(on_error))
     window.show()
     window.update_vm.start()
     try:

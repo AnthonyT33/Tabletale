@@ -88,6 +88,14 @@ def test_an_error_that_cannot_be_written_raises_nothing_and_is_still_reported(tm
     assert "Last error: recording, disk_full_mic" in report(store)
 
 
+def test_a_local_ai_error_is_still_there_after_a_restart(tmp_path):
+    store_at(tmp_path).record("local_ai", "local_ai_offline")
+
+    kept = store_at(tmp_path).last()
+
+    assert (kept["area"], kept["kind"]) == ("local_ai", "local_ai_offline")
+
+
 def without(key):
     return json.dumps({k: v for k, v in STORED.items() if k != key})
 

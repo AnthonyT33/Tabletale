@@ -857,4 +857,46 @@ MESSAGES = {
     "diagnostics_working": "Collecting the details…",
     "diagnostics_copied": "Copied. Paste it into your message about the problem.",
     "diagnostics_failed": "Couldn't copy the diagnostics. Press Copy diagnostics to try again.",
+    "local_ai_menu": "Local AI",
+    "local_ai_title": "Local AI",
+    "local_ai_checking": "Checking this PC...",
+    "ai_plan_large_gpu": "This PC can run the local AI on its graphics card ({gpu}).",
+    "ai_plan_small_gpu": "This PC can run the local AI on its graphics card ({gpu}).",
+    "ai_plan_small_cpu": ("This PC can run the local AI on its processor. It will be slow, so plan to leave it "
+                          "running overnight."),
+    "ai_plan_too_weak": ("This PC can't run the local AI. It needs an NVIDIA graphics card with about 4 GB of "
+                         "memory, or a processor with 4 cores and about 8 GB of memory. You can still use AI "
+                         "hand-off on the Process tab with any assistant."),
+    "ai_plan_ram_unknown": ("Tabletale couldn't read how much memory this PC has, so it can't tell if the local AI "
+                            "would run. You can still use AI hand-off on the Process tab with any assistant."),
+    "ai_opt_large_gpu": "Qwen3-8B (recommended): the larger model, slower",
+    "ai_opt_small_gpu": "Qwen3-4B: smaller and faster",
+    "ai_model_large": "Qwen3-8B",
+    "ai_model_small": "Qwen3-4B",
+    "local_ai_sizes": "Left to download: {download}. Free space needed: {needed}. Free on this PC: {free}.",
+    "local_ai_sizes_unknown": "Left to download: {download}. Free space needed: {needed}.",
+    "local_ai_about": ("The model is {model} (Apache-2.0 licence). It runs on this PC, and nothing about your "
+                       "campaigns is sent."),
+    "local_ai_not_used_yet": "Tabletale can't write notes with it yet. That comes in a later version.",
+    "local_ai_keep_open": ("You can't record while this runs. Cancel at any time: the download carries on from "
+                           "here next time."),
+    "local_ai_progress": "{received} of {total}",
+    "local_ai_unpacking": "Unpacking...",
+    "local_ai_ready": "The local AI ({models}) is downloaded and checked.",
+    "local_ai_offline": ("The download stopped because the internet connection was lost. Check your connection, "
+                         "then choose Try again to carry on."),
+    "local_ai_server": "The download site isn't answering right now. Wait a few minutes, then choose Try again.",
+    "local_ai_mismatch": ("A downloaded file was damaged, so it was deleted. Choose Try again to download it "
+                          "again."),
+    "local_ai_space": ("There isn't enough free space: {needed} is needed and {free} is free. Free up some space, "
+                       "then choose Try again."),
+    "local_ai_disk": ("The files couldn't be saved on this PC. Check your free space and that your antivirus "
+                      "isn't blocking Tabletale, then choose Try again."),
+    "local_ai_failed": ("Something went wrong. Choose Try again. If it keeps happening, use Copy diagnostics on "
+                        "the Home tab."),
+    "local_ai_download": "Download",
+    "local_ai_try_again": "Try again",
+    "local_ai_cancel": "Cancel",
+    "local_ai_close": "Close",
+    "local_ai_other": "Get the other model",
 }

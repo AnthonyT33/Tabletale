@@ -21,7 +21,7 @@ from core.install import CREATE_NO_WINDOW
 from core.update_check import current_version, is_installed, parse_version
 
 LAST_ERROR_FILE = "last-error.json"
-AREAS = ("process", "resplit", "relabel", "import", "recording", "app", "wizard")
+AREAS = ("process", "resplit", "relabel", "import", "recording", "app", "wizard", "local_ai")
 AT_FORMAT = "%Y-%m-%d %H:%M:%S"
 PACKAGES = ("torch", "faster-whisper", "ctranslate2", "pyannote.audio", "huggingface_hub", "numpy",
             "PySide6-Essentials", "PyAudioWPatch")

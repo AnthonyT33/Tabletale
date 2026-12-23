@@ -15,13 +15,13 @@ MODULES = ["session", "recorder", "timeline", "safe_globals", "config", "fileio"
            "memory_map", "run_history", "ai_chunks", "ai_prompt", "ai_engine", "ai_pass", "memory_paths",
            "memory_audit", "memory_audit_files", "ai_runner",
            "session_players",
-           "setup_job", "setup_window"]
+           "setup_job", "setup_window", "ai_files", "ai_download"]
 APP_MODULES = ["paths", "messages", "viewmodel", "wizard_state", "wizard_jobs", "wizard_render",
                "wizard_vm", "wizard_audio", "wizard_campaign", "setup_menu", "process_job",
                "process_runner", "process_vm", "naming_files", "naming_characters", "naming_vm", "viewer_vm", "handoff_vm",
                "encyclopedia_pages", "encyclopedia_tabs", "encyclopedia_vm", "home_vm", "import_job", "import_vm",
                "storage_sizes", "reclaim_vm", "share_vm", "update_vm", "run_estimate",
-               "players_box"]
+               "players_box", "local_ai_vm"]
 
 
 def probe(package, modules, blocked=BLOCKED):

@@ -1,6 +1,7 @@
 """Reading the PC's GPU, CPU and memory facts and choosing a device and model tiers from them."""
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 
 NVIDIA_SMI_ARGS = ("nvidia-smi", "--query-gpu=name,compute_cap,memory.total",
@@ -17,7 +18,7 @@ CPU_MIN_RAM_MB = 8192
 
 # Provisional local-AI thresholds, set a little below the nominal size because the
 # probes report less than the label; to be tuned once a model is measured.
-AI_LARGE_GPU_MIN_VRAM_MB = 6000
+AI_LARGE_GPU_MIN_VRAM_MB = 7500
 AI_SMALL_GPU_MIN_VRAM_MB = 4000
 AI_CPU_MIN_CORES = 4
 AI_CPU_MIN_RAM_MB = 7500
@@ -106,6 +107,34 @@ def probe_gpu(run=subprocess.run):
     if result.returncode != 0:
         return None
     return parse_nvidia_smi(result.stdout)
+
+
+def _physical_memory_bytes():
+    """Windows physical memory in bytes, from GlobalMemoryStatusEx."""
+    import ctypes
+
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32),
+                    *((name, ctypes.c_uint64) for name in (
+                        "total_physical", "free_physical", "total_page", "free_page",
+                        "total_virtual", "free_virtual", "free_extended"))]
+
+    status = MemoryStatus()
+    status.length = ctypes.sizeof(status)
+    if not ctypes.WinDLL("kernel32", use_last_error=True).GlobalMemoryStatusEx(ctypes.byref(status)):
+        raise OSError(ctypes.get_last_error(), "GlobalMemoryStatusEx failed")
+    return status.total_physical
+
+
+def probe_ram_mb(platform=sys.platform, read=_physical_memory_bytes):
+    """This PC's memory in whole MB, or None off Windows or when it can't be read."""
+    if platform != "win32":
+        return None
+    try:
+        total = read()
+        return total // (1024 * 1024) if total > 0 else None
+    except Exception:  # an unreadable figure means "unknown", never a failed check
+        return None
 
 
 def _check_count(value, minimum, name):

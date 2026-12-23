@@ -46,6 +46,26 @@ def test_probe_gpu_asks_nvidia_smi_with_a_timeout_and_gives_none_on_any_failure(
     assert kwargs["timeout"] > 0
 
 
+@pytest.mark.parametrize("platform, outcome, expected, asked", [
+    pytest.param("win32", 17_092_861_952, 16301, 1, id="whole-megabytes"),
+    pytest.param("linux", 17_092_861_952, None, 0, id="not-windows"),
+    pytest.param("win32", OSError("no such call"), None, 1, id="read-fails"),
+    pytest.param("win32", 0, None, 1, id="not-positive"),
+])
+def test_probe_ram_mb_gives_whole_megabytes_on_windows_and_none_otherwise(platform, outcome, expected, asked):
+    from core.hardware import probe_ram_mb
+    calls = []
+
+    def read():
+        calls.append(True)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    assert probe_ram_mb(platform=platform, read=read) == expected
+    assert len(calls) == asked
+
+
 def _resolve(spec):
     import core.hardware as hardware
     if isinstance(spec, tuple):
@@ -193,8 +213,11 @@ def _plan_row(kinds, recommended, plan_key, params=None, cpu_key=None):
 
 @pytest.mark.parametrize("gpu, cores, ram_mb, expected", [
     pytest.param((GTX_1060, (6, 1), 6144), 6, 0,
-                 _plan_row((LARGE, SMALL, HANDOFF), LARGE, "ai_plan_large_gpu", {"gpu": GTX_1060}),
-                 id="a-owner-gtx1060-6gb-gets-the-large-gpu-model"),
+                 _plan_row((SMALL, HANDOFF), SMALL, "ai_plan_small_gpu", {"gpu": GTX_1060}),
+                 id="a-owner-gtx1060-6gb-gets-the-small-gpu-model"),
+    pytest.param(("RTX 3070", (8, 6), 8188), 8, 16384,
+                 _plan_row((LARGE, SMALL, HANDOFF), LARGE, "ai_plan_large_gpu", {"gpu": "RTX 3070"}),
+                 id="a2-an-8gb-card-reporting-8188-gets-the-large-gpu-model"),
     pytest.param(("RTX 3060", (8, 6), 12288), 8, 16384,
                  _plan_row((LARGE, SMALL, HANDOFF), LARGE, "ai_plan_large_gpu", {"gpu": "RTX 3060"}),
                  id="b-rtx3060"),

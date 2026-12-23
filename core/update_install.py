@@ -67,17 +67,21 @@ def _empty_folder(folder):
         raise UpdateError("disk") from error
 
 
-def _stream_to(part, chunks, total, progress, cancelled):
-    """Write `chunks` to `part`, returning the SHA-256 hex digest of what was written."""
-    hasher = hashlib.sha256()
-    received = 0
+def write_chunks(part, chunks, progress, cancelled, hasher, received=0, limit=None):
+    """Write `chunks` to `part` and return the bytes it then holds.
+
+    A non-zero `received` appends to the bytes already there; more than `limit` bytes is a mismatch.
+    `progress(received)` follows each chunk, and `hasher` is fed what is written.
+    """
     try:
-        with open(part, "wb") as out:
+        with open(part, "ab" if received else "wb") as out:
             for chunk in chunks:
+                received += len(chunk)
+                if limit is not None and received > limit:
+                    raise UpdateError("mismatch")
                 out.write(chunk)
                 hasher.update(chunk)
-                received += len(chunk)
-                progress(received, total)
+                progress(received)
                 if cancelled():
                     raise UpdateCancelled()
     except OSError as error:
@@ -86,7 +90,7 @@ def _stream_to(part, chunks, total, progress, cancelled):
         close = getattr(chunks, "close", None)
         if close is not None:
             close()
-    return hasher.hexdigest()
+    return received
 
 
 def download_installer(release, dest_dir, client, progress, cancelled):
@@ -102,7 +106,9 @@ def download_installer(release, dest_dir, client, progress, cancelled):
         if expected is None:
             raise UpdateError("mismatch")
         chunks, total = client.stream(release.installer_url)
-        if _stream_to(part, chunks, total, progress, cancelled) != expected:
+        hasher = hashlib.sha256()
+        write_chunks(part, chunks, lambda received: progress(received, total), cancelled, hasher)
+        if hasher.hexdigest() != expected:
             raise UpdateError("mismatch")
         try:
             part.replace(final)

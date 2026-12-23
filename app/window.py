@@ -11,6 +11,7 @@ from app.diagnostics_widgets import DiagnosticsRow
 from app.encyclopedia_panel import EncyclopediaPanel
 from app.home_panel import HomePanel
 from app.home_vm import record_button
+from app.local_ai_dialog import LocalAiDialog
 from app.messages import MESSAGES, TRACK_NAMES
 from app.notes_widgets import ElidedLabel, NotesGroup
 from app.paths import APP_NAME
@@ -35,7 +36,7 @@ def _set_quiet(widget, quiet):
 
 class RecordingWindow(QWidget):
     def __init__(self, vm, run_setup=None, process_vm=None, encyclopedia_vm=None, home_vm=None, update_vm=None,
-                 diagnostics_vm=None):
+                 diagnostics_vm=None, local_ai_vm=None):
         super().__init__()
         self.vm = vm
         self.diagnostics = None if diagnostics_vm is None else DiagnosticsRow(diagnostics_vm)
@@ -44,6 +45,7 @@ class RecordingWindow(QWidget):
         self.home_vm = home_vm
         self.home = None
         self.update_vm = update_vm
+        self.local_ai_vm = local_ai_vm
         self._update_open = False
         self._button = None
         self._run_setup = run_setup
@@ -246,8 +248,21 @@ class RecordingWindow(QWidget):
             self._setup_actions.append(action)
             if mode == "all":
                 menu.addSeparator()
+        if self.local_ai_vm is not None and self.local_ai_vm.available():
+            self._add_local_ai_entry(menu)
         if self.update_vm is not None and self.update_vm.available():
             self._add_update_entries(menu)
+
+    def _add_local_ai_entry(self, menu):
+        menu.addSeparator()
+        entry = QAction(MESSAGES["local_ai_menu"], self)
+        entry.triggered.connect(lambda _=False: self._open_local_ai())
+        menu.addAction(entry)
+        self._setup_actions.append(entry)
+
+    def _open_local_ai(self):
+        if self.local_ai_vm.open(self.vm.setup_allowed()):
+            LocalAiDialog(self.local_ai_vm, self).exec()
 
     def _add_update_entries(self, menu):
         """Check for updates, then the switch for the check made at startup."""

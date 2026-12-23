@@ -26,7 +26,7 @@ VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
 class UpdateError(Exception):
-    """An update step failed; `kind` is offline, server, mismatch, disk or launch."""
+    """A download or update step failed; `kind` is offline, server, mismatch, disk, space or launch."""
 
     def __init__(self, kind):
         super().__init__(kind)
@@ -121,8 +121,9 @@ def _read_limited(response, limit):
 class UrllibClient:
     """The update HTTP client: anonymous GETs over the default (verifying) TLS context."""
 
-    def _open(self, url, accept):
-        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
+    def _open(self, url, accept, extra=None):
+        headers = {"User-Agent": USER_AGENT, "Accept": accept, **(extra or {})}
+        request = urllib.request.Request(url, headers=headers)
         try:
             return urllib.request.urlopen(request, timeout=TIMEOUT_S)
         except urllib.error.HTTPError as error:
@@ -152,6 +153,17 @@ class UrllibClient:
         announced = response.headers.get("Content-Length")
         total = int(announced) if announced is not None and announced.isdigit() else None
         return self._chunks(response), total
+
+    def stream_from(self, url, start):
+        """(chunks, start_used): ask for the bytes from `start`; `start_used` is 0 when the whole file came."""
+        response = self._open(url, ACCEPT_ASSET, {"Range": f"bytes={start}-"} if start else None)
+        if response.status != 206:
+            return self._chunks(response), 0
+        answered = re.match(r"bytes ([0-9]+)-", response.headers.get("Content-Range") or "")
+        if answered is None or int(answered[1]) != start:
+            response.close()
+            raise UpdateError("server")
+        return self._chunks(response), start
 
     @staticmethod
     def _chunks(response):

@@ -194,8 +194,12 @@ def test_uninstall_removes_the_app_folder_and_asks_before_deleting_the_two_data_
     text = read_text()
     parsed = sections(text)
 
-    assert ("filesandordirs", "{app}") in {
-        (i["type"], i["name"]) for i in entries(parsed, "uninstalldelete")}
+    removed = [(i["type"], i["name"]) for i in entries(parsed, "uninstalldelete")]
+    assert ("filesandordirs", "{app}") in removed
+    downloads = ("filesandordirs", "{localappdata}\\Tabletale\\local-ai")
+    emptied = ("dirifempty", "{localappdata}\\Tabletale")
+    assert downloads in removed and emptied in removed
+    assert removed.index(downloads) < removed.index(emptied)
 
     code = "\n".join(parsed["code"])
     for needle in ("{%USERPROFILE}\\Documents\\Tabletale",

@@ -101,7 +101,15 @@ Everything the app does can also be run from the command line. `python record.py
 
 ### Running the AI on your own PC (in development)
 
-Tabletale is being built to offer a local AI that runs on your own computer, so nothing about your campaign has to leave it. Stories about AI tools deleting files are common, so here is how the local option is designed to keep that from happening. This is not in the current release yet; the pasted-notes route above is the one available today.
+Tabletale is being built to offer a local AI that runs on your own computer, so nothing about your campaign has to leave it. Stories about AI tools deleting files are common, so here is how the local option is designed to keep that from happening. Writing notes with it is not in the app yet; the pasted-notes route above is the one available today.
+
+**What you can download now.** On Windows, open **Setup** and choose **Local AI**. It checks your PC and, if it can run the AI, downloads the engine and a model:
+
+- An NVIDIA graphics card with 8 GB or more of memory: Qwen3-8B (4.7 GB, recommended) or Qwen3-4B (2.3 GB), plus a 750 MB engine. Allow about 7.4 GB or 5.1 GB of free space.
+- A smaller NVIDIA graphics card (about 4 GB or more): Qwen3-4B plus the same engine.
+- No suitable graphics card, but a processor with 4 cores and about 8 GB of memory: Qwen3-4B plus a much smaller engine, about 3.1 GB of free space in all.
+
+The files are stored in `%LOCALAPPDATA%\Tabletale\local-ai`, and uninstalling Tabletale removes them. An interrupted download carries on where it stopped. Nothing uses the download yet: it is there for a later version.
 
 - **The AI can only write text.** The model that runs on your PC has no access to your files, your programs or the internet. It reads text and answers with text. Only Tabletale itself ever writes to your disk.
 - **A short list of allowed edits.** Tabletale accepts a handful of actions from the AI (add a note, move a note to another entry, merge two entries, rename, change a status) and ignores anything else. There is no "delete" action; removed items go to a trash folder inside your campaign.

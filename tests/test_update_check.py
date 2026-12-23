@@ -267,6 +267,44 @@ def test_the_client_asks_for_assets_with_the_octet_stream_accept_header_and_stil
     assert sent_headers(fake.requests[0]) == {"user-agent": "Tabletale", "accept": "application/octet-stream"}
 
 
+HF_URL = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/abc/model.gguf"
+
+
+def partial_answer(content_range):
+    return FakeResponse(b"56789", status=206, headers={"Content-Range": content_range})
+
+
+@pytest.mark.parametrize("start, answer, expected", [
+    pytest.param(0, lambda: FakeResponse(b"0123456789"), (b"0123456789", 0), id="from-the-start"),
+    pytest.param(5, lambda: partial_answer("bytes 5-9/10"), (b"56789", 5), id="matching-206"),
+    pytest.param(5, lambda: FakeResponse(b"0123456789"), (b"0123456789", 0), id="200-restarts"),
+    pytest.param(5, lambda: partial_answer("bytes 3-9/10"), "server", id="206-at-another-offset"),
+    pytest.param(5, lambda: urllib.error.HTTPError(HF_URL, 503, "Unavailable", {}, io.BytesIO(b"")), "server",
+                 id="http-503"),
+])
+def test_stream_from_asks_for_the_rest_and_says_where_the_answer_begins(monkeypatch, start, answer, expected):
+    from core.update_check import UpdateError, UrllibClient
+    monkeypatch.setenv("HF_TOKEN", "hf_" + "secret" * 5)  # split so the publish leak check finds no token
+    given = answer()
+    failing = isinstance(given, Exception)
+    fake = patched(monkeypatch, error=given) if failing else patched(monkeypatch, given)
+
+    if expected == "server":
+        with pytest.raises(UpdateError) as caught:
+            UrllibClient().stream_from(HF_URL, start)
+        assert caught.value.kind == "server"
+    else:
+        chunks, start_used = UrllibClient().stream_from(HF_URL, start)
+        assert (b"".join(chunks), start_used) == expected
+
+    request, = fake.requests
+    assert request.full_url == HF_URL
+    wanted = {"user-agent": "Tabletale", "accept": "application/octet-stream"}
+    if start:
+        wanted["range"] = f"bytes={start}-"
+    assert sent_headers(request) == wanted
+
+
 @pytest.mark.parametrize("error, kind", [
     (urllib.error.URLError(socket.gaierror(-2, "Name or service not known")), "offline"),
     (urllib.error.URLError(ConnectionRefusedError()), "offline"),

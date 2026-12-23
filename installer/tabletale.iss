@@ -56,6 +56,9 @@ Filename: "{app}\python\pythonw.exe"; Parameters: "-m core.bootstrap"; WorkingDi
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+; The local AI is a download, not the user's work, so a silent uninstall removes it too.
+Type: filesandordirs; Name: "{localappdata}\Tabletale\local-ai"
+Type: dirifempty; Name: "{localappdata}\Tabletale"
 
 [Code]
 { True when the app started this install to update itself (it passes /FROMAPP=1). }
