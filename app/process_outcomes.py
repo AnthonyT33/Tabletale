@@ -14,6 +14,22 @@ RELABEL_ERRORS = {"session_notes_unreadable": "naming_notes_unreadable",
                   "voice_link_failed": "naming_voice_link_failed"}
 RESPLIT_ERRORS = {"no_token": "resplit_no_token", "diarization_model_unavailable": "resplit_model_unavailable",
                   "campaign_file_unusable": "resplit_campaign_file", "audio_removed": "process_audio_removed"}
+NOTES_ERRORS = {kind: "build_notes_" + key for key, kinds in (
+    ("not_ready", ("binary_missing", "model_missing", "no_usable_model")),
+    ("start_failed", ("start_failed", "exited", "not_ready")),
+    ("key_not_enforced", ("key_not_enforced",)),
+    ("stopped_partway", ("offline", "server")),
+    ("too_slow", ("stalled", "deadline")),
+    ("transcript_unreadable", ("transcript_unreadable",)),
+    ("no_speech", ("no_speech",)),
+    ("nothing_usable", ("nothing_usable",)),
+    ("game_master_unknown", ("game_master_unknown",)),
+    ("campaign_file_unusable", ("campaign_file_unusable",)),
+    ("memory_unusable", ("memory_file_unusable", "memory_block_missing", "memory_block_unreadable")),
+    ("already_saved", ("memory_session_saved",)),
+    ("backup_failed", ("backup_failed",)),
+    ("disk_failed", ("disk_failed",)),
+) for kind in kinds}
 TRANSCRIPTION_STAGES = ("mic", "game", "speakers")
 NOT_READY = ("new", "partial", "unended")
 
@@ -29,6 +45,8 @@ def running_text(run):
         return MESSAGES["resplit_stopping" if run.mode == "resplit" else "process_stopping"]
     if run.mode == "relabel":
         return MESSAGES["naming_saving"]
+    if run.mode == "notes":
+        return MESSAGES["build_notes_running"].format(session=run.session.name)
     if run.mode == "resplit":
         return MESSAGES["resplit_running"].format(session=run.session.name)
     return MESSAGES["auto_process_running" if run.automatic else "process_running"].format(session=run.session.name)
@@ -128,7 +146,24 @@ def plain_outcome(run, terminal):
     return outcome
 
 
-OUTCOMES = {"process": plain_outcome, "relabel": relabel_outcome, "resplit": resplit_outcome}
+def notes_outcome(run, terminal):
+    if terminal is None:
+        if run.cancel_at is not None:
+            return MESSAGES["build_notes_cancelled"]
+        return _with_exit_code(MESSAGES["build_notes_failed"], run)
+    if terminal["type"] == "cancelled":
+        return MESSAGES["build_notes_cancelled"]
+    if terminal["type"] == "error":
+        return MESSAGES[NOTES_ERRORS.get(terminal["kind"], "build_notes_failed")]
+    text = MESSAGES["build_notes_done"].format(session=run.session.name, **{
+        key: terminal[key] for key in ("created", "updated", "facts", "hooks")})
+    if terminal["unusable"]:
+        text += " " + MESSAGES["build_notes_done_unusable"].format(unusable=terminal["unusable"])
+    return text
+
+
+OUTCOMES = {"process": plain_outcome, "relabel": relabel_outcome, "resplit": resplit_outcome,
+            "notes": notes_outcome}
 
 
 class LogAction:

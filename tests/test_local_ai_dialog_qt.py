@@ -141,18 +141,23 @@ def about_text(model_class):
 def expected_face(rig, kind):
     """(label texts besides the title, button keys) for each face."""
     total = rig.files.size(ENGINE, CUDART, MODEL)
-    ready = [message("local_ai_ready", models=message("ai_model_small")), message("local_ai_not_used_yet")]
-    return {
+    ready = [message("local_ai_ready", models=message("ai_model_small")), message("local_ai_build_notes")]
+    texts, keys = {
         "checking": ([message("local_ai_checking")], ("local_ai_cancel",)),
         "unsupported": ([message("ai_plan_too_weak")], ("local_ai_close",)),
         "offer": ([message("ai_plan_small_gpu", gpu=GPU_NAME), sizes_text(rig, MODEL), about_text("small"),
-                   message("local_ai_not_used_yet")], ("local_ai_download", "local_ai_close")),
+                   message("local_ai_build_notes")], ("local_ai_download", "local_ai_close")),
         "working": ([message("local_ai_progress", received=size(0), total=size(total)),
                      message("local_ai_keep_open")], ("local_ai_cancel",)),
         "failed": ([message("local_ai_offline")], ("local_ai_try_again", "local_ai_close")),
         "ready": (ready, ("local_ai_close",)),
         "ready-with-other": (ready, ("local_ai_other", "local_ai_close")),
     }[kind]
+    if kind == "working":
+        texts = [*texts, message("local_ai_downloading", model=message("ai_model_small"))]
+    if kind in ("offer", "working"):
+        texts = [*texts, message("ai_models_tested")]
+    return texts, keys
 
 
 @pytest.mark.parametrize("kind", ["checking", "unsupported", "offer", "working", "failed", "ready",

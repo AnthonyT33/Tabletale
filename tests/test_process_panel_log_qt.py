@@ -137,6 +137,7 @@ def test_the_log_button_sits_right_after_share_in_the_storage_row_and_the_button
     row = layout_holding(panel, panel.share_button)
     assert layout_holding(panel, button) is row
     assert row.indexOf(button) == row.indexOf(panel.share_button) + 1
+    assert panel.campaign_size.isVisible() is False
     assert (x_in_panel(panel.reclaim_button, panel), x_in_panel(panel.share_button, panel)) == hidden_x
     assert x_in_panel(button, panel) > x_in_panel(panel.share_button, panel)
 

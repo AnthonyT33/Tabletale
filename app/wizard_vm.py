@@ -88,8 +88,8 @@ class WizardViewModel:
         self._job = self._deps.submit(lambda: fn(note))
         self._job_kind = kind
 
-    def _report(self, done, total):
-        self._progress = (done, total)
+    def _report(self, done, total, models):
+        self._progress = (done, total, models)
 
     def _apply_job(self):
         if self._job is None or not self._job.done():

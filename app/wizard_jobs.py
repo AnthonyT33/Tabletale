@@ -1,5 +1,6 @@
 """Wizard background jobs: the hardware probe, the torch plan and the model download, run off the UI thread."""
 from app.messages import MESSAGES, TIER_NAMES
+from app.wizard_render import model_names
 from core.hardware import HardwareFacts, assess, effective_tiers, torch_plan
 from core.hf_token import TokenStoreError, read_token
 from core.model_download import download_models, models_to_download
@@ -60,4 +61,6 @@ def download(deps, settings_dir, report, on_failure):
         return "download_no_token"
     hw, _ = facts(deps, tolerate_gpu_failure=True)
     items = models_to_download(load_settings(settings_dir), assess(hw))
-    return download_models(items, token, deps.fetcher, report, deps.env, on_failure=on_failure)
+    models = model_names(items)
+    return download_models(items, token, deps.fetcher, lambda done, total: report(done, total, models),
+                           deps.env, on_failure=on_failure)

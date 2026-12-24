@@ -188,10 +188,8 @@ class GatedBytes(io.BytesIO):
     pytest.param("\n".join(f"line {n}" for n in range(1, 1001)).encode() + b"\n", "SECRET",
                  lambda text, ar: text == "\n".join(f"line {n}" for n in range(1001 - ar.TAIL_LINES, 1001)),
                  id="keeps-only-the-last-lines"),
-    pytest.param(b"a" * 1_000_000 + b"\nlast\n", "SECRET",
-                 lambda text, ar: text.split("\n")[-1] == "last"
-                 and all(len(line) <= ar.TAIL_LINE_CHARS for line in text.split("\n"))
-                 and len(text.split("\n")) == ar.TAIL_LINES,
+    pytest.param(b"SECRET" + b"a" * 1_000_000 + b"\nlast\n", "SECRET",
+                 lambda text, ar: text == "***" + "a" * (ar.TAIL_LINE_CHARS - 3) + "\nlast",
                  id="a-huge-line-is-bounded-and-the-reader-finishes"),
     pytest.param(b"ok \xff\xfe bad\n", "SECRET", lambda text, ar: text == "ok \ufffd\ufffd bad",
                  id="invalid-utf8-is-replaced"),

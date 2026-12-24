@@ -52,6 +52,11 @@ def _key(text):
     return "".join(_words(text))
 
 
+def is_gm_title(character):
+    """True when a party "character" is really a game-master title, however it is spelled or punctuated."""
+    return _key(str(character)) in GM_KEYS
+
+
 def _shown(entity):
     return fold(entity.name) or fold(entity.id)
 

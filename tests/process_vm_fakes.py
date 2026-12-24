@@ -111,7 +111,8 @@ UNSET = object()
 class Harness:
     def __init__(self, tmp_path, *, tree=True, recording=False, naming=False, viewer=False,
                  handoff=False, finished=False, resplit=False, chime=UNSET, settings=None,
-                 open_file=False, log_path=None, players=False, real_resplit=False, on_error=None):
+                 open_file=False, log_path=None, players=False, real_resplit=False, on_error=None,
+                 notes=False):
         from app.process_vm import ProcessViewModel
         self.campaign = tmp_path / "Camp"
         self.settings_dir = tmp_path / "settings"
@@ -140,6 +141,8 @@ class Harness:
         self.resplit_calls = []
         self.resplit_result = object()
         self.real_resplit = real_resplit
+        self.notes_calls = []
+        self.notes_result = object()
         self.app_dir = tmp_path / "app"
         self.log_path = log_path
         self.opened = []
@@ -154,6 +157,8 @@ class Harness:
             extra["chime"] = chime
         if resplit:
             extra["make_resplit"] = self.make_resplit
+        if notes:
+            extra["make_notes"] = self.make_notes
         if players:
             extra["players"] = self.make_players()
         if viewer:
@@ -211,6 +216,10 @@ class Harness:
         assert self.vm.open_resplit() is self.resplit_result
         self.resplit_calls[-1][1](self.session_path(name), count)
         return self.tick()
+
+    def make_notes(self, session_dir, on_start):
+        self.notes_calls.append((session_dir, on_start))
+        return self.notes_result
 
     def make_handoff(self, session_dir, campaign_dir):
         self.handoff_calls.append((session_dir, campaign_dir))

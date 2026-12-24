@@ -90,7 +90,9 @@ MIN_SIZES = {
     "voice_sample": (560, 380),
     "update": (640, 460),
     "update_short": (520, 240),
-    "local_ai": (600, 400),
+    "local_ai": (600, 440),
+    "build_notes": (600, 420),
+    "build_notes_short": (520, 180),
 }
 
 PALETTE = {

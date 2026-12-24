@@ -135,7 +135,7 @@ def test_the_whole_run_caption_takes_the_campaign_sizes_slot_while_a_run_goes_an
     caption = panel.run_left
     assert caption.isVisible() is True
     assert caption.textFormat() == Qt.TextFormat.PlainText
-    assert caption.wordWrap() is False
+    assert caption.wordWrap() is True
     assert caption.sizePolicy().horizontalPolicy() == QSizePolicy.Policy.Ignored
     assert panel.campaign_size.isVisible() is False
 
@@ -188,6 +188,8 @@ def test_an_empty_whole_run_caption_stays_in_the_storage_row_so_the_buttons_neve
 @pytest.mark.parametrize("banner", [False, True], ids=["no-banner", "one-two-line-banner"])
 def test_at_the_minimum_window_every_whole_run_text_fits_its_caption_and_the_height_is_unchanged(
         tmp_path, shown, request, banner):
+    from PySide6.QtCore import QRect, Qt
+
     from app.theme import MIN_SIZES
     h = Harness(tmp_path)
     stop_runs_at_teardown(request, h)
@@ -201,8 +203,12 @@ def test_at_the_minimum_window_every_whole_run_text_fits_its_caption_and_the_hei
     assert window.minimumSize().height() == MIN_SIZES["main"][1]
     texts = [message("process_run_estimating")] + [
         message("process_run_left", left=message(key, **fields)) for key, fields in TIME_LEFTS]
+    row_height = window.process_panel.reclaim_button.height()
     for shown_text in texts:
-        assert caption.fontMetrics().horizontalAdvance(shown_text) <= caption.width(), shown_text
+        needed = caption.fontMetrics().boundingRect(
+            QRect(0, 0, caption.width(), 1000), Qt.TextFlag.TextWordWrap, shown_text)
+        assert needed.width() <= caption.width(), shown_text
+        assert needed.height() <= min(2 * caption.fontMetrics().lineSpacing(), row_height), shown_text
 
 
 @pytest.mark.parametrize("banner", [False, True], ids=["no-banner", "one-two-line-banner"])

@@ -55,7 +55,7 @@ def test_a_real_sizes_object_fills_the_rows_in_once_its_job_finishes_and_the_nex
     after = h.tick()
 
     assert list(after.sessions) == [suffixed(name, status, "1.5 MB") for name, status in EXPECTED]
-    assert after.campaign_size == message("storage_campaign_total", size="12.0 MB")
+    assert after.campaign_size == message("storage_campaign_total", size="12.0\u00a0MB")
 
 
 def trigger_campaign_change(h, mark):

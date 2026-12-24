@@ -16,6 +16,9 @@ from core.session import is_single_component
 
 CHILD = (sys.executable, "-m", "app.process_job")
 IMPORT_CHILD = (sys.executable, "-m", "app.import_job")
+NOTES_CHILD = (sys.executable, "-m", "app.notes_job")
+NOTES_STEPS = ("start_ai", "write_notes", "save_notes")
+NOTES_COUNTS = ("created", "updated", "facts", "hooks", "skipped", "unusable")
 CREATE_NO_WINDOW = 0x08000000
 STAGE_NAMES = ("mic", "game", "speakers", "render")
 STATUSES = ("started", "cached", "done")
@@ -69,6 +72,24 @@ def parse_event(line):
     return None
 
 
+def parse_notes_event(line):
+    """The event a notes child line holds, or None; its steps and its counted `done` differ from processing's."""
+    try:
+        data = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    kind = data.get("type")
+    if kind == "step":
+        return {"type": kind, "step": data["step"]} if data.get("step") in NOTES_STEPS else None
+    if kind == "done":
+        if not all(_count(data.get(key)) for key in NOTES_COUNTS):
+            return None
+        return {"type": kind, **{key: data[key] for key in NOTES_COUNTS}}
+    return parse_event(line)
+
+
 def parse_import_event(line):
     """The event an import child line holds, or None when it is not a well-formed protocol line."""
     try:
@@ -108,10 +129,13 @@ class ProcessRunner:
         self._finished = False
         self.log_path = None
 
-    def start(self, session_dir, settings_dir, relabel=False, resplit=None):
-        if relabel and resplit is not None:
-            raise ValueError("a run is either a relabel or a re-split")
+    def start(self, session_dir, settings_dir, relabel=False, resplit=None, notes=None):
+        """Run the processing child, or with `notes` (a model class) the notes child."""
+        if sum((relabel, resplit is not None, notes is not None)) > 1:
+            raise ValueError("a run is one of a relabel, a re-split or notes")
         mode = ["--relabel"] if relabel else [] if resplit is None else ["--resplit", str(resplit)]
+        if notes is not None:
+            self._prefix, self._parse, mode = NOTES_CHILD, parse_notes_event, ["--model", notes]
         work = Path(session_dir) / "work"
         try:
             work.mkdir(exist_ok=True)

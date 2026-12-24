@@ -8,6 +8,7 @@ STALL_AFTER = 600.0  # seconds of silence at a speaker step before the warning
 ETA_WARMUP = 30.0  # seconds of a step's progress before any time left is shown
 ETA_REFRESH = 30.0  # seconds before a shown time left is recomputed
 STALL_STEPS = ("find_speakers", *SPEAKER_STEPS)
+COUNTED_STEPS = (*SPEAKER_STEPS, "write_notes")
 BAR_STEPS = {"transcribe_mic": "mic", "transcribe_game": "game"}
 
 
@@ -48,7 +49,7 @@ class StepTracker:
         self._reset(now)
 
     def on_progress(self, done, total, now):
-        if self.step in SPEAKER_STEPS:
+        if self.step in COUNTED_STEPS:
             self._count(done, total, now)
 
     def on_bar(self, source, done, total, now):

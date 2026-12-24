@@ -7,6 +7,7 @@ from app.child_log import failure_trace, ignore_error
 from app.done_chime import DoneChime
 from app.messages import MESSAGES
 from app.naming_vm import NamingUnavailable
+from app.notes_vm import NotesUnavailable
 from app.players_box import NoPlayers
 from app.process_outcomes import (OUTCOMES, LogAction, report_failure, resplit_tip, running_text, step_text,
                                   waiting_text)
@@ -54,6 +55,8 @@ class ProcessState:
     auto_process: bool = False
     log_shown: bool = False
     log_tip: str = ""
+    notes_enabled: bool = False
+    notes_saved: int = 0
     players: str = ""
     players_enabled: bool = False
     players_tip: str = ""
@@ -69,6 +72,7 @@ class ProcessViewModel:
     `make_import(campaign_dir, on_imported)` returns an ImportViewModel;
     `make_reclaim(session_dir, on_done)` returns a ReclaimViewModel and `make_share(session_dir)` a ShareViewModel;
     `make_resplit(session_dir, on_start)` returns a ResplitViewModel;
+    `make_notes(session_dir, on_start)` returns a NotesViewModel or raises NotesUnavailable;
     `sizes` measures disk use (`request`, `poll`, `size_of`, `campaign_text`);
     `players` holds the rules of the players-this-session box (a PlayersBox);
     `chime` plays the done sound (`play`, `playing`, `close`);
@@ -79,7 +83,9 @@ class ProcessViewModel:
     def __init__(self, settings_dir, make_runner, campaign_dir, recording, make_naming=None, make_viewer=None,
                  make_handoff=None, on_finished=None, make_import=None, sizes=None, make_reclaim=None,
                  make_share=None, make_resplit=None, chime=None, open_file=None, players=NoPlayers(),
-                 on_error=ignore_error):
+                 on_error=ignore_error, make_notes=None):
+        self._make_notes = make_notes
+        self._notes_saved = 0
         self._on_error = on_error
         self.settings_dir = settings_dir
         self._make_naming = make_naming
@@ -197,15 +203,16 @@ class ProcessViewModel:
             self._refresh()
         self._launch(session, "process")
 
-    def _launch(self, session, mode, resplit=None, automatic=False):
+    def _launch(self, session, mode, choice=None, automatic=False):
         runner = self._make_runner()
         self._outcome = None
         self._bars = _zero_bars()
-        extra = {"relabel": {"relabel": True}, "resplit": {"resplit": resplit}}.get(mode, {})
+        extra = {"relabel": {"relabel": True}, "resplit": {"resplit": choice},
+                 "notes": {"notes": choice}}.get(mode, {})
         try:
             runner.start(session, self.settings_dir, **extra)
         except OSError as exc:
-            self._outcome = MESSAGES["process_start_failed"]
+            self._outcome = MESSAGES["build_notes_launch_failed" if mode == "notes" else "process_start_failed"]
             self._on_error(mode, "start_failed", trace=failure_trace(exc))
             return
         self._run = _Run(runner, session, mode, automatic)
@@ -247,6 +254,17 @@ class ProcessViewModel:
         """The Re-split view-model when the session's players number has not been used yet and Re-split is offered."""
         return self._players.when_pending(self._listing, self._selected, self.open_resplit)
 
+    def open_notes(self):
+        """The Build notes view-model for the selected session, or None (with the reason in the status)."""
+        return self._open(self._make_notes, NotesUnavailable, self._start_notes)
+
+    def _start_notes(self, session_dir, model_class):
+        """False when a recording or another job got there first; a child that won't launch shows in the status."""
+        if self.running() or self._recording():
+            return False
+        self._launch(session_dir, "notes", model_class)
+        return True
+
     def set_players(self, text):
         """Take the typed players number; False when it was refused or could not be saved."""
         return self._players.take(self._listing, self._selected, self._idle(), text)
@@ -282,11 +300,15 @@ class ProcessViewModel:
         """Save the process-on-stop switch, with the same failed-save rule as the done chime."""
         self._outcome = self._switches.save(AUTO_PROCESS, on, self._outcome, self.running())
 
+    def close_question(self):
+        """The text of the confirmation being asked before the window closes, or ""."""
+        return MESSAGES[self._modal] if self._modal else ""
+
     def request_close(self):
         """True when the window can close now; otherwise a confirmation is asked first."""
         if not self.running():
             return True
-        self._modal = "process_close_confirm"
+        self._modal = "build_notes_close_confirm" if self._run.mode == "notes" else "process_close_confirm"
         return False
 
     def answer_close(self, stop):
@@ -320,6 +342,8 @@ class ProcessViewModel:
         self._bars = settle_bars(self._bars, terminal is not None and terminal["type"] == "done")
         run.exit_code = run.runner.exit_code()
         self._outcome = OUTCOMES[run.mode](run, terminal)
+        if run.mode == "notes" and terminal is not None and terminal["type"] == "done":
+            self._notes_saved += 1
         self._log.ended(run, terminal, self._outcome)
         report_failure(self._on_error, run.mode, run, terminal)
         self._chime.run_ended(run, self._switches.on[DONE_CHIME])
@@ -383,7 +407,7 @@ class ProcessViewModel:
             bars=dict(self._bars),
             status=self._log.annotate(self._players.status(self._status(minutes))),
             modal=self._modal,
-            modal_text=MESSAGES[self._modal] if self._modal else "",
+            modal_text=self.close_question(),
             marks=[self._listing[i][1] for i in shown],
             unprocessed_only=self._only,
             unprocessed_label=MESSAGES["process_unprocessed_only"].format(count=count_unprocessed(self._listing)),
@@ -393,6 +417,7 @@ class ProcessViewModel:
             share_enabled=self._make_share is not None and self._can_name(),
             resplit_enabled=self._make_resplit is not None and self._can_name(),
             resplit_tip=resplit_tip(status, self.running() or self._recording()),
+            notes_enabled=self._make_notes is not None and self._can_name(), notes_saved=self._notes_saved,
             busy=self.running(), step=step_text(run) if run is not None else "",
             step_detail=run.tracker.detail(now, with_left=minutes is None and not stopping) if run is not None else "",
             stalled=minutes is not None,

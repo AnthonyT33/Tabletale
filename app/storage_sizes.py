@@ -72,4 +72,5 @@ class SessionSizes:
             return MESSAGES["storage_campaign_unknown"]
         if self._total is None:
             return MESSAGES["storage_campaign_working"]
-        return MESSAGES["storage_campaign_total"].format(size=format_size(self._total.total))
+        size = format_size(self._total.total).replace(" ", "\u00a0")  # the caption wraps; keep the unit with it
+        return MESSAGES["storage_campaign_total"].format(size=size)

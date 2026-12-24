@@ -297,3 +297,42 @@ def test_the_offer_selects_the_recommended_model_unless_only_the_other_was_start
     state = rig.opened()
 
     assert (state.options, state.selected) == (BOTH, selected)
+
+
+@pytest.mark.parametrize("chosen, model_class, model_file", [
+    pytest.param("large_gpu", "large", LARGE, id="8gb-recommended"),
+    pytest.param("small_gpu", "small", MODEL, id="8gb-small-chosen"),
+])
+def test_every_working_state_names_the_model_being_downloaded_and_no_other_state_does(
+        tmp_path, monkeypatch, chosen, model_class, model_file):
+    from core.update_check import UpdateError
+    rig = LocalAiRig(tmp_path, gpu="8gb")
+    seen, unpacking = [], []
+
+    def note(into=seen):
+        state = rig.vm.state()
+        into.append((state.kind, state.downloading))
+
+    rig.vm.open(True)
+    assert rig.vm.state().downloading == ""
+    state = rig.run()
+    assert (state.kind, state.downloading) == ("offer", "")
+    rig.vm.choose(chosen)
+    rig.client.after_chunk = lambda name: note()
+    on_write(monkeypatch, SERVER, lambda: note(unpacking))
+    rig.client.cut[model_file] = UpdateError("offline")
+
+    rig.vm.download()
+    note()
+    state = rig.run()
+    assert (state.kind, state.downloading) == ("failed", "")
+
+    del rig.client.cut[model_file]
+    rig.vm.try_again()
+    note()
+    state = rig.run()
+    assert (state.kind, state.downloading) == ("ready", "")
+
+    named = ("working", message("local_ai_downloading", model=message(f"ai_model_{model_class}")))
+    assert set(seen) == {named}
+    assert unpacking and set(unpacking) == {named}

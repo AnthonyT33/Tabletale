@@ -201,8 +201,11 @@ def _result(outcome, chunks, records, engine_error=None, ingest=None):
 
 def run_chunk_pass(campaign_dir, session_dir, *, party, game_master, complete, now, should_cancel=None,
                    on_progress=None, chunk_seconds=CHUNK_SECONDS, overlap_seconds=OVERLAP_SECONDS,
-                   window_seconds=WINDOW_SECONDS):
-    """Run the model over each transcript part, keep each result, then apply them all through `ingest_paste`."""
+                   window_seconds=WINDOW_SECONDS, before_ingest=None):
+    """Run the model over each transcript part, keep each result, then apply them all through `ingest_paste`.
+
+    `before_ingest()` runs just before that, for a session not saved yet; if it raises, nothing is applied.
+    """
     campaign_dir, session_dir = Path(campaign_dir), Path(session_dir)
     if session_dir.resolve().parent != campaign_dir.resolve() / "sessions":
         raise ValueError("the session folder isn't in this campaign's sessions folder")
@@ -256,6 +259,8 @@ def run_chunk_pass(campaign_dir, session_dir, *, party, game_master, complete, n
     if not kept:
         progress.write("nothing_usable")
         return _result("nothing_usable", chunks, records)
+    if before_ingest is not None and session_dir.name not in store.saved_sessions:
+        before_ingest()
     ingest = ingest_paste(campaign_dir, session_dir, merged_paste(kept), party, now)
     if not ingest.unchanged:
         progress.write("done", ingest)

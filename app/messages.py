@@ -9,6 +9,8 @@ HOOK_STATUS_NAMES = {"open": "afoot", "paid_off": "fulfilled", "dropped": "aband
 
 TIER_NAMES = {"fastest": "the fastest", "balanced": "balanced", "most_accurate": "the most accurate"}
 
+AI_MODELS_TESTED = "AI models have been tested and selected depending on your computer hardware."
+
 WIZARD_PAGES = {
     "welcome": (
         "Welcome",
@@ -45,9 +47,9 @@ WIZARD_PAGES = {
         "step."),
     "verify_download": (
         "Paste your token",
-        "Paste the Read token you made (it starts with hf_) and press Check. The app keeps it in "
-        "Windows Credential Manager, not in a file. Then it downloads the speech models (up to about "
-        "2 GB) once, so game night needs no downloads. This can take a while."),
+        "Paste your Read token (it starts with hf_) and press Check. It is saved in Windows Credential "
+        "Manager, not in a file. The speech models (about 2 GB) then download once: Whisper for speech "
+        f"to text, pyannote to tell speakers apart. {AI_MODELS_TESTED} This can take a while."),
     "audio": (
         "Check your microphone and headphones",
         "Choose your microphone and the speakers or headphones you hear Roll20 through, then press "
@@ -125,6 +127,9 @@ MESSAGES = {
     "process_step_speakers_embeddings": "Learning each voice…",
     "process_step_speakers_grouping": "Grouping the voices…",
     "process_step_speakers_combining": "Putting it all together…",
+    "process_step_start_ai": "Starting the AI…",
+    "process_step_write_notes": "Writing notes…",
+    "process_step_save_notes": "Saving the notes…",
     "process_step_percent": "{percent}%",
     "process_step_percent_left": "{percent}%, {left}",
     "process_run_estimating": "Whole run: estimating…",
@@ -325,8 +330,7 @@ MESSAGES = {
     "token_saved": ("A token is saved ({masked}). Press Download to get the speech models, or paste a "
                     "new token and press Check."),
     "download_preparing": "Getting ready to download the speech models…",
-    "download_progress": ("Downloading the speech models: {done_mb} of {total_mb} MB. You can keep "
-                          "using your PC."),
+    "download_progress": "Downloading {models}: {done_mb} of {total_mb} MB. You can keep using your PC.",
     "download_done": "The speech models are downloaded.",
     "download_offline": ("The download stopped: no internet. Check your connection, then press Try "
                          "again. It carries on where it stopped."),
@@ -639,13 +643,13 @@ MESSAGES = {
                               "Open Setup and choose \"Add a campaign\" with the same name to save them again."),
     "home_memory_unreadable": ("Couldn't read the campaign memory file {path}, so the story so far can't be "
                                "shown. Fix or move that file, then open Home again."),
-    "home_story_empty": ("The story so far shows here after you save your AI's reply for a session in the "
-                         "AI hand-off window."),
+    "home_story_empty": ("The story so far shows here after you press Build notes on the Process tab, or save "
+                         "your AI's reply for a session in the AI hand-off window."),
     "encyclopedia_search": "Search people, places, facts and quests",
     "encyclopedia_back": "Back",
     "encyclopedia_no_campaign": "Choose or create a campaign at the top to see its encyclopedia.",
-    "encyclopedia_empty": ("This campaign's encyclopedia is empty so far. It fills in each time you save "
-                           "your AI's reply in the AI hand-off window."),
+    "encyclopedia_empty": ("This campaign's encyclopedia is empty so far. To fill it in, press Build notes on "
+                           "the Process tab, or save your AI's reply in the AI hand-off window."),
     "encyclopedia_unreadable": ("Couldn't read the campaign memory file {path}, so the encyclopedia can't be "
                                 "shown. Fix or move that file, then open Campaign again."),
     "encyclopedia_pick": "Pick an entry on the left to read it.",
@@ -877,7 +881,9 @@ MESSAGES = {
     "local_ai_sizes_unknown": "Left to download: {download}. Free space needed: {needed}.",
     "local_ai_about": ("The model is {model} (Apache-2.0 licence). It runs on this PC, and nothing about your "
                        "campaigns is sent."),
-    "local_ai_not_used_yet": "Tabletale can't write notes with it yet. That comes in a later version.",
+    "ai_models_tested": AI_MODELS_TESTED,
+    "local_ai_downloading": "Downloading the AI model {model}.",
+    "local_ai_build_notes": "It writes a session's notes when you press Build notes on the Process tab.",
     "local_ai_keep_open": ("You can't record while this runs. Cancel at any time: the download carries on from "
                            "here next time."),
     "local_ai_progress": "{received} of {total}",
@@ -899,4 +905,67 @@ MESSAGES = {
     "local_ai_cancel": "Cancel",
     "local_ai_close": "Close",
     "local_ai_other": "Get the other model",
+    "build_notes_button": "Build notes…",
+    "build_notes_title": "Build notes: {session}",
+    "build_notes_intro": ("The AI on this PC reads the transcript and adds this session's summary, people, places, "
+                          "items, facts and quests to the Campaign tab. Nothing leaves your PC."),
+    "build_notes_before": ("Name the voices first, because the notes use those names. A session's notes can be "
+                           "built only once."),
+    "build_notes_how_long": ("This takes from about ten minutes on a graphics card to several hours without one. "
+                             "You can't record while it runs. You can press Cancel on the Process tab at any time: "
+                             "finished parts are kept."),
+    "build_notes_gm_label": "Who was the game master?",
+    "build_notes_gm_other": "Someone not in this list",
+    "build_notes_gm_choose": "Choose a name",
+    "build_notes_model_label": "Which AI model should write the notes?",
+    "build_notes_no_players": ("This campaign has no players listed, so the notes will be less accurate. To add "
+                               "them first, close this, open Setup and choose \"Add a campaign\" with the same "
+                               "name."),
+    "build_notes_no_model": ("The AI isn't on this PC yet. Open Setup, choose Local AI and download it, then come "
+                             "back here."),
+    "build_notes_already_saved": "This session's notes are already in the Campaign tab. Open it to read them.",
+    "build_notes_choice_not_saved": ("Couldn't save who the game master is. Check that you can save files in the "
+                                     "campaign folder, then press Start again."),
+    "build_notes_not_started": ("Notes weren't started because a recording or another job is running. Try again "
+                                "when it ends."),
+    "build_notes_start": "Start",
+    "build_notes_running": ("Building notes for {session}. It can take a while before the first percentage shows. "
+                            "You can keep using your PC."),
+    "build_notes_close_confirm": ("Notes are still being built. Stop and close the app? Finished parts are kept, "
+                                  "and you can press Build notes later to carry on."),
+    "build_notes_done": ("Notes saved for {session}. New entries: {created}. Changed entries: {updated}. "
+                         "Facts: {facts}. Quests: {hooks}. Open the Campaign tab to read them."),
+    "build_notes_done_unusable": ("Parts of the session that couldn't be used: {unusable}. Something may be "
+                                  "missing."),
+    "build_notes_cancelled": "Stopped. The finished parts are kept: press Build notes to carry on.",
+    "build_notes_not_ready": ("The AI files for this PC aren't ready. Open Setup, choose Local AI and download "
+                              "them, then press Build notes again."),
+    "build_notes_start_failed": ("The AI couldn't start. Close games and other heavy programs, then press Build "
+                                 "notes again. If it keeps failing, use the smaller model (download it in Setup, "
+                                 "Local AI, then choose it in Build notes) or use AI hand-off."),
+    "build_notes_key_not_enforced": ("The AI didn't accept its safety key, so it wasn't used. Restart the PC and "
+                                     "try again. If it keeps failing, use the AI hand-off."),
+    "build_notes_stopped_partway": ("The AI stopped working partway. Finished parts are kept: press Build notes "
+                                    "to carry on. If it stops at the same place again, use the AI hand-off."),
+    "build_notes_too_slow": ("The AI is too slow on this PC for part of this session. Finished parts are kept: "
+                             "close other programs and press Build notes to carry on, or use the AI hand-off."),
+    "build_notes_transcript_unreadable": ("Couldn't read this session's transcript. Press Process again, then "
+                                          "Build notes."),
+    "build_notes_no_speech": ("There is no speech in this transcript to make notes from. Check it with Open "
+                              "transcript."),
+    "build_notes_nothing_usable": ("The AI's answers couldn't be used for this session, and trying again won't "
+                                   "change that. Use the AI hand-off instead."),
+    "build_notes_game_master_unknown": ("Couldn't read who the game master is. Press Build notes and choose "
+                                        "again."),
+    "build_notes_campaign_file_unusable": ("Couldn't read this campaign's settings. Open Setup and choose \"Add a "
+                                           "campaign\" with the same name to save them again."),
+    "build_notes_memory_unusable": ("Couldn't read or update the campaign memory. Open the Campaign tab: it names "
+                                    "the file to fix. Then press Build notes again."),
+    "build_notes_backup_failed": ("Couldn't make a safety copy of the campaign memory, so nothing was changed. "
+                                  "Free some disk space and press Build notes again; the finished parts are kept."),
+    "build_notes_disk_failed": ("Couldn't save a file. Free some disk space, check that you can save in the "
+                                "campaign folder, then press Build notes to carry on."),
+    "build_notes_failed": ("Something went wrong while building the notes. Finished parts are kept: press Build "
+                           "notes to carry on."),
+    "build_notes_launch_failed": "Couldn't start building notes. Restart Tabletale and try again.",
 }

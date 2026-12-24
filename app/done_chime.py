@@ -2,7 +2,7 @@
 from pathlib import Path
 
 CHIME_PATH = Path(__file__).resolve().parent / "assets" / "sounds" / "done-chime.wav"
-CHIME_MODES = ("process", "resplit")
+CHIME_MODES = ("process", "resplit", "notes")
 
 
 def chime_due(run):

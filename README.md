@@ -99,23 +99,26 @@ Everything the app does can also be run from the command line. `python record.py
 | `voiceprints.json` | Saved player voices (created automatically) |
 | `sessions\<date>\` | Audio chunks, transcripts, `speakers.json`, `for_ai.md` |
 
-### Running the AI on your own PC (in development)
+### Running the AI on your own PC
 
-Tabletale is being built to offer a local AI that runs on your own computer, so nothing about your campaign has to leave it. Stories about AI tools deleting files are common, so here is how the local option is designed to keep that from happening. Writing notes with it is not in the app yet; the pasted-notes route above is the one available today.
+Tabletale can build a session's campaign notes with an AI that runs on your own computer, so nothing about your campaign has to leave it. The pasted-notes route above still works.
 
-**What you can download now.** On Windows, open **Setup** and choose **Local AI**. It checks your PC and, if it can run the AI, downloads the engine and a model:
+**Download it first.** On Windows, open **Setup** and choose **Local AI**. It checks your PC and, if it can run the AI, downloads the engine and a model:
 
 - An NVIDIA graphics card with 8 GB or more of memory: Qwen3-8B (4.7 GB, recommended) or Qwen3-4B (2.3 GB), plus a 750 MB engine. Allow about 7.4 GB or 5.1 GB of free space.
 - A smaller NVIDIA graphics card (about 4 GB or more): Qwen3-4B plus the same engine.
 - No suitable graphics card, but a processor with 4 cores and about 8 GB of memory: Qwen3-4B plus a much smaller engine, about 3.1 GB of free space in all.
 
-The files are stored in `%LOCALAPPDATA%\Tabletale\local-ai`, and uninstalling Tabletale removes them. An interrupted download carries on where it stopped. Nothing uses the download yet: it is there for a later version.
+The files are stored in `%LOCALAPPDATA%\Tabletale\local-ai`, and uninstalling Tabletale removes them. An interrupted download carries on where it stopped.
+
+**Build the notes.** After processing a session and naming the speakers, press **Build notes** on the Process tab, say who the game master was and press **Start**. The session's summary, people, places, factions, items, facts and quests appear on the Campaign tab. It takes from about ten minutes on a graphics card to several hours without one, and you can't record while it runs. If you cancel or it fails, press **Build notes** again to carry on from the finished parts. A session's notes can be built once.
+
+**Going back.** Just before the notes are saved, Tabletale copies the campaign's `memory` folder into `memory_backups` in the campaign folder, in a folder named after the date, time and session. To undo, close Tabletale and replace `memory` with that copy. If one session has several copies, use the oldest one from that attempt. (The first notes of a new campaign have nothing to copy: delete `memory` instead.)
 
 - **The AI can only write text.** The model that runs on your PC has no access to your files, your programs or the internet. It reads text and answers with text. Only Tabletale itself ever writes to your disk.
-- **A short list of allowed edits.** Tabletale accepts a handful of actions from the AI (add a note, move a note to another entry, merge two entries, rename, change a status) and ignores anything else. There is no "delete" action; removed items go to a trash folder inside your campaign.
-- **Your campaign folder only.** Every change goes through one checked path. Anything that points outside the campaign's own folder, such as a drive letter or `..`, is refused.
-- **You see changes before they happen.** The AI's suggestions appear as a list you can accept or reject. Before anything is applied, Tabletale saves a copy, so any change can be undone. Entries you edited by hand are protected from being overwritten.
-- **Words in the recording can't give it orders.** If someone at the table says "ignore your instructions", it is just more text in the transcript. The worst case is a bad suggestion that you reject.
+- **No deleting.** The answers can add entries and facts and update existing ones. There is no "delete" action.
+- **Your campaign folder only.** The AI never chooses a file or folder. Tabletale makes every file name itself, inside the campaign's `memory` folder.
+- **Words in the recording can't give it orders.** If someone at the table says "ignore your instructions", it is just more text in the transcript. The worst case is a wrong note.
 - **Kept to your own machine.** The AI engine accepts connections from your PC only, with a one-time key, and Tabletale starts and stops it for you. Model files come from a fixed download address and are checked against a known fingerprint before use. Only models with open licences (Apache-2.0 or MIT) are offered.
 
 ## License

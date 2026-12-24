@@ -12,8 +12,8 @@ from processing_fakes import snapshot
 from core.memory_store import entity_toml
 
 NO_CAMPAIGN = "Choose or create a campaign at the top to see its encyclopedia."
-EMPTY = ("This campaign's encyclopedia is empty so far. "
-         "It fills in each time you save your AI's reply in the AI hand-off window.")
+EMPTY = ("This campaign's encyclopedia is empty so far. To fill it in, press Build notes on the "
+         "Process tab, or save your AI's reply in the AI hand-off window.")
 
 
 def unreadable(path):

@@ -20,6 +20,7 @@ class LocalAiState:
     """`kind` is checking, unsupported, offer, working, failed or ready.
 
     `progress` is 0..1, or None while unpacking. `options` lists the kinds offered, `selected` is one of them.
+    `downloading` names the model being fetched, on working states only.
     """
     kind: str
     message: str = ""
@@ -29,6 +30,7 @@ class LocalAiState:
     options: tuple = ()
     selected: str = None
     can_get_other: bool = False
+    downloading: str = ""
 
 
 @dataclass(frozen=True)
@@ -172,23 +174,28 @@ class LocalAiViewModel:
     def _start_download(self, option):
         self._option = option
         held, total = self._found[option.kind].counts
-        self._start(self._downloading(held, total), lambda attempt: self._fetch(attempt, option))
+        self._start(self._downloading(option, held, total), lambda attempt: self._fetch(attempt, option))
 
     def _fetch(self, attempt, option):
         def progress(stage, received, total):
             if stage == "unpacking":
-                self._publish(attempt, LocalAiState("working", MESSAGES["local_ai_unpacking"]))
+                self._publish(attempt, self._working(option, MESSAGES["local_ai_unpacking"]))
             else:
-                self._publish(attempt, self._downloading(received, total))
+                self._publish(attempt, self._downloading(option, received, total))
 
         fetch_local_ai(self._root, option, self._client, progress, attempt.is_set, self._free_bytes,
                        catalogue=self._catalogue)
         self._survey(attempt, self._plan)
 
-    @staticmethod
-    def _downloading(received, total):
+    def _downloading(self, option, received, total):
         message = MESSAGES["local_ai_progress"].format(received=format_size(received), total=format_size(total))
-        return LocalAiState("working", message, received / total if total else 0.0)
+        return self._working(option, message, received / total if total else 0.0)
+
+    @staticmethod
+    def _working(option, message, progress=None):
+        model = MESSAGES[f"ai_model_{option.model_class}"]
+        return LocalAiState("working", message, progress,
+                            downloading=MESSAGES["local_ai_downloading"].format(model=model))
 
     def _look(self, option):
         item = self._catalogue.models[option.model_class]

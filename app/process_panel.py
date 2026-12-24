@@ -3,7 +3,7 @@ import time
 
 from math import ceil
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
@@ -13,6 +13,7 @@ from app.handoff_dialog import HandoffDialog
 from app.import_dialog import ImportDialog
 from app.messages import MESSAGES, TRACK_NAMES
 from app.naming_dialog import NamingDialog
+from app.notes_dialog import NotesDialog
 from app.process_marks import LOGICAL, mark_icons
 from app.process_vm import BAR_FULL
 from app.reclaim_dialog import ReclaimDialog
@@ -28,9 +29,12 @@ BAR_TITLES = {"mic": TRACK_NAMES["mic"].capitalize(), "game": TRACK_NAMES["table
 
 
 class ProcessPanel(QWidget):
+    notes_saved = Signal()
+
     def __init__(self, vm):
         super().__init__()
         self.vm = vm
+        self._notes_saved = 0
         self._shown_sessions = None
         self._icons = mark_icons()
         self.filter_box = QCheckBox()
@@ -233,28 +237,32 @@ class ProcessPanel(QWidget):
             box.setAccessibleDescription(state.players_tip)
 
     def _make_storage_row(self):
-        """Free up space, Share and one trailing slot: the campaign size when idle, the whole-run time while busy."""
+        """Build notes, Free up space, Share and one trailing slot: the campaign size when idle, the run time when busy."""
         right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         self.campaign_size = make_label("caption")
         self.campaign_size.setAlignment(right)
         self.run_left = make_label("caption")
         self.run_left.setObjectName("processRunLeft")
         self.run_left.setTextFormat(Qt.TextFormat.PlainText)
-        self.run_left.setWordWrap(False)
+        self.run_left.setWordWrap(True)
         self.run_left.setAlignment(right)
         self.run_left.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.log_button = QPushButton(MESSAGES["process_log_button"])
         self.log_button.setObjectName("processLog")
         self.log_button.clicked.connect(self.vm.open_log)
         self.log_button.hide()
+        self.notes_button = QPushButton(MESSAGES["build_notes_button"])
+        self.notes_button.clicked.connect(self._open_notes)
         storage = QHBoxLayout()
         storage.setContentsMargins(0, 0, 0, 0)
         set_spacing(storage, gap="sm")
+        storage.addWidget(self.notes_button, 0)
         storage.addWidget(self.reclaim_button, 0)
         storage.addWidget(self.share_button, 0)
         storage.addWidget(self.log_button, 0)
         storage.addWidget(self.campaign_size, 1)
         storage.addWidget(self.run_left, 1)
+        storage.addStretch(0)  # keeps the buttons their own width while both captions are hidden
         return storage
 
     def _make_activity_row(self, column):
@@ -336,11 +344,12 @@ class ProcessPanel(QWidget):
         self.handoff_button.setEnabled(state.handoff_enabled)
         self.reclaim_button.setEnabled(state.reclaim_enabled)
         self.share_button.setEnabled(state.share_enabled)
+        self.notes_button.setEnabled(state.notes_enabled)
         self.log_button.setVisible(state.log_shown)
         self.log_button.setToolTip(state.log_tip)
         self.log_button.setAccessibleDescription(state.log_tip)
         self.campaign_size.setText(state.campaign_size)
-        self.campaign_size.setVisible(bool(state.campaign_size) and not state.busy)
+        self.campaign_size.setVisible(bool(state.campaign_size) and not state.busy and not state.log_shown)
         self.run_left.setText(state.run_left)
         self.run_left.setVisible(state.busy)
         self.cancel.setEnabled(state.cancel_enabled)
@@ -362,6 +371,9 @@ class ProcessPanel(QWidget):
         if self.status.text() != state.status:
             self.status.setText(state.status)
             self.status_area.verticalScrollBar().setValue(0)
+        if state.notes_saved != self._notes_saved:
+            self._notes_saved = state.notes_saved
+            self.notes_saved.emit()
 
     def _show_sessions(self, state):
         """Fill the picker; when only the texts changed, rewrite them in place so an open popup stays open."""
@@ -399,6 +411,11 @@ class ProcessPanel(QWidget):
         if importing is not None:
             ImportDialog(importing, self).exec()
 
+    def _open_notes(self):
+        notes = self.vm.open_notes()
+        if notes is not None:
+            NotesDialog(notes, self).exec()
+
     def _open_naming(self):
         naming = self.vm.open_naming()
         if naming is not None:
@@ -419,6 +436,6 @@ class ProcessPanel(QWidget):
         if self.vm.request_close():
             return True
         box = QMessageBox(self)
-        box.setText(MESSAGES["process_close_confirm"])
+        box.setText(self.vm.close_question())
         box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         return self.vm.answer_close(box.exec() == QMessageBox.StandardButton.Yes)

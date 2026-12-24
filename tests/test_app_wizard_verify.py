@@ -193,12 +193,47 @@ def test_progress_counts_finished_files_in_bytes_and_the_percentage_rounds_down(
     assert len(seen) == 1
     state = seen[0]
     assert state.progress == 66
-    assert state.download_line == msg("download_progress", done_mb=2, total_mb=3)
+    assert state.download_line == msg(
+        "download_progress", models="Whisper large-v3-turbo, Whisper small and pyannote", done_mb=2, total_mb=3)
     assert state.busy is True
     assert buttons(state) == (False, False, False, False)
     final = rig.vm.tick()
     assert final.progress == 100
     assert final.download_line == msg("download_done")
+
+
+def test_the_page_says_which_models_it_downloads_before_any_hardware_check(tmp_path):
+    rig = build_wizard(tmp_path)
+    rig.vm.tick()
+    state = rig.vm.tick()
+    assert state.step == "verify_download"
+    assert msg("ai_models_tested") in state.body
+    assert "Whisper" in state.body
+    assert "pyannote" in state.body
+    assert rig.probes.gpu_calls == 0
+
+
+@pytest.mark.parametrize("facts, models", [
+    pytest.param({}, "Whisper large-v3-turbo, Whisper small and pyannote", id="gtx"),
+    pytest.param(dict(gpu=None, cores=8, ram=16384), "Whisper medium and pyannote", id="no-gpu"),
+])
+def test_the_progress_line_names_the_models_this_pc_is_fetching(tmp_path, facts, models):
+    _, (d, s) = gtx_repos()
+    big = 1_040_000
+    fetcher = FakeFetcher(files={d: [("config.yaml", big)],
+                                 s: [("config.yaml", big), ("pytorch_model.bin", big)]})
+    held = Held()
+    rig = build_wizard(tmp_path, executor=held, store=stored(OLD), fetcher=fetcher, **facts)
+    lines = []
+    fetcher.during_fetch = lambda repo, name: (
+        lines.append(rig.vm.tick().download_line) if (repo, name) == (s, "pytorch_model.bin") else None)
+
+    rig.vm.start_download()
+    held.run()
+
+    # Spelled out: formatting the template here would ignore `models` if the template lacked it.
+    assert lines == [f"Downloading {models}: 2 of 3 MB. You can keep using your PC."]
+    assert rig.probes.gpu_calls == 1
 
 
 @pytest.mark.parametrize("kind, key", [
@@ -398,7 +433,7 @@ def test_the_token_never_appears_in_the_view_model_its_states_the_log_the_output
 
 NEW_KEYS = {
     "token_checking": set(), "token_saved": {"masked"}, "download_preparing": set(),
-    "download_progress": {"done_mb", "total_mb"}, "download_done": set(), "download_offline": set(),
+    "download_progress": {"models", "done_mb", "total_mb"}, "download_done": set(), "download_offline": set(),
     "download_disk": set(), "download_refused": set(), "download_failed": set(),
     "download_no_token": set(),
 }

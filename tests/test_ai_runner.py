@@ -492,3 +492,37 @@ def test_stop_is_bounded_and_leaves_the_stderr_stream_open_while_its_reader_is_s
         stderr.release.set()
     assert elapsed < 2
     assert all(event[1] == 0 for event in rig.log if event[0] == "stderr_close")
+
+
+FRAGMENT = 8
+LAST_LINE = "error: failed to load model"
+
+
+def key_fragments(text):
+    return [KEY[i:i + FRAGMENT] for i in range(len(KEY) - FRAGMENT + 1) if KEY[i:i + FRAGMENT] in text]
+
+
+def tail_after_an_early_exit(ar, files, long_line):
+    rig = Rig(ready=(False,), polls=(None, 3), stderr=f"{long_line}\n{LAST_LINE}\n".encode())
+    return failing(ar, rig, files, ready_timeout_s=10).detail.splitlines()
+
+
+@pytest.mark.parametrize("offset", [4096 - 60, 4096 - 20, 4096 + 10], ids=["before", "across", "after"])
+def test_a_key_anywhere_near_the_read_boundary_of_an_over_long_line_never_shows_and_the_next_line_stays_whole(
+        ar, files, offset):
+    lines = tail_after_an_early_exit(ar, files, "x" * offset + KEY + "y" * 600)
+
+    assert key_fragments("\n".join(lines)) == []
+    assert len(lines) == 2 and lines[0].startswith("x" * 100)
+    assert lines[1] == LAST_LINE
+
+
+# After masking, 4096 characters of repeated keys are shorter than the line cut, so a partial key left at the
+# end of the kept piece survives it; these two prefixes leave more than `FRAGMENT` characters of one there.
+@pytest.mark.parametrize("prefix", [10, 20])
+def test_a_line_of_repeated_keys_that_masking_shrinks_below_the_line_cut_leaves_no_partial_key(ar, files, prefix):
+    lines = tail_after_an_early_exit(ar, files, "x" * prefix + KEY * 200)
+
+    assert key_fragments("\n".join(lines)) == []
+    assert len(lines) == 2 and lines[0].startswith("x" * prefix + "***")
+    assert lines[1] == LAST_LINE

@@ -13,7 +13,7 @@ def zero_bars():
 
 def run_left_text(run, now):
     """The whole-run line for the panel: "" when idle, not a process or re-split run, stopping or stalled."""
-    if run is None or run.mode == "relabel" or run.cancel_at is not None or run.tracker.stall_minutes(now) is not None:
+    if run is None or run.mode in ("relabel", "notes") or run.cancel_at is not None or run.tracker.stall_minutes(now) is not None:
         return ""
     left = run.estimate.text(now)
     if left is None:
@@ -29,7 +29,7 @@ def settle_bars(bars, finished_ok):
 
 
 class Run:
-    """What one running child has reported so far; `mode` is "process", "relabel" or "resplit".
+    """What one running child has reported so far; `mode` is "process", "relabel", "resplit" or "notes".
 
     `automatic` marks a process run started by stopping the recording.
     """

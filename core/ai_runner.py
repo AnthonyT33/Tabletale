@@ -141,17 +141,29 @@ class TailReader:
         self._thread.start()
 
     def _run(self):
+        skipping = False
         try:
             while True:
                 raw = self._stream.readline(_READ_CHUNK)
                 if not raw:
                     return
-                text = raw.decode("utf-8", errors="replace")
-                if self._secret:
-                    text = text.replace(self._secret, "***")
-                self._lines.append(text.rstrip()[:TAIL_LINE_CHARS])
+                whole = raw.endswith(b"\n")
+                if not skipping:
+                    self._lines.append(self._masked(raw.decode("utf-8", errors="replace"), whole))
+                skipping = not whole
         except (OSError, ValueError):
             return
+
+    def _masked(self, text, whole):
+        if self._secret:
+            text = text.replace(self._secret, "***")
+            # A line cut at the read limit can end partway through the secret.
+            if not whole:
+                for size in range(len(self._secret) - 1, 0, -1):
+                    if text.endswith(self._secret[:size]):
+                        text = text[:-size] + "***"
+                        break
+        return text.rstrip()[:TAIL_LINE_CHARS]
 
     def join(self, timeout):
         self._thread.join(timeout)

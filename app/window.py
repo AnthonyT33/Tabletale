@@ -232,6 +232,8 @@ class RecordingWindow(QWidget):
         if self.process_panel is not None:
             card, layout = make_card()
             layout.addWidget(self.process_panel, 1)
+            # a finished notes run changed what the Campaign and Home tabs show, so the one on show reloads
+            self.process_panel.notes_saved.connect(lambda: self._tab_changed(self.tabs.currentIndex()))
             row.addWidget(card, 1)
 
     def _build_setup_menu(self, layout):

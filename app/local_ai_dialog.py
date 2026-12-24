@@ -62,8 +62,10 @@ class LocalAiDialog(QDialog):
             radio.installEventFilter(self)
         self.sizes = make_label()
         self.about = make_label("caption")
-        self.unused = make_label()
-        self.unused.setText(MESSAGES["local_ai_not_used_yet"])
+        self.tested = make_label("caption")
+        self.tested.setText(MESSAGES["ai_models_tested"])
+        self.use = make_label()
+        self.use.setText(MESSAGES["local_ai_build_notes"])
         self.bar = QProgressBar()
         self.bar.setAccessibleName(MESSAGES["local_ai_title"])
         self.amount = make_label("caption")
@@ -76,8 +78,8 @@ class LocalAiDialog(QDialog):
         layout.addWidget(title)
         layout.addWidget(self.lead)
         layout.addLayout(_column(*self.radios.values()))
-        layout.addLayout(_column(self.sizes, self.about))
-        layout.addWidget(self.unused)
+        layout.addLayout(_column(self.sizes, self.about, self.tested))
+        layout.addWidget(self.use)
         layout.addLayout(_column(self.bar, self.amount))
         layout.addWidget(self.hint)
         layout.addWidget(self.notice)
@@ -166,8 +168,8 @@ class LocalAiDialog(QDialog):
 
     def _render_text(self, state):
         kind = state.kind
-        self.lead.setText(state.message)
-        self.lead.setVisible(kind in ("checking", "unsupported", "offer", "ready"))
+        self.lead.setText(state.downloading if kind == "working" else state.message)
+        self.lead.setVisible(kind != "failed")
         for name, radio in self.radios.items():
             radio.setVisible(kind == "offer" and len(state.options) > 1)
             if name == state.selected:
@@ -179,7 +181,8 @@ class LocalAiDialog(QDialog):
         self.about.setText(state.about)
         self.sizes.setVisible(kind == "offer")
         self.about.setVisible(kind == "offer")
-        self.unused.setVisible(kind in ("offer", "ready"))
+        self.tested.setVisible(kind in ("offer", "working"))
+        self.use.setVisible(kind in ("offer", "ready"))
         self.amount.setText(state.message if kind == "working" else "")
         self.amount.setVisible(kind == "working")
         self.hint.setVisible(kind == "working")

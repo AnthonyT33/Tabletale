@@ -52,7 +52,16 @@ def test_known_sessions_get_their_measured_size_and_the_campaign_gets_the_total_
     assert sizes.size_of(a) == session_size(a)
     assert sizes.size_of(b) == session_size(b)
     assert (sizes.size_of(a).total, sizes.size_of(b).total) == (1048576, 524288)
-    assert sizes.campaign_text() == message("storage_campaign_total", size="1.5 MB")
+    assert sizes.campaign_text() == message("storage_campaign_total", size="1.5\u00a0MB")
+
+
+def test_the_caption_cannot_wrap_between_the_number_and_its_unit(tmp_path):
+    sizes = sizes_with(immediate, **fakes({"Camp": 4509715661}))
+
+    sizes.request(tmp_path / "Camp", [])
+    sizes.poll()
+
+    assert sizes.campaign_text() == "Campaign size: 4.2\u00a0GB"
 
 
 def test_with_no_campaign_the_caption_is_empty_before_and_after_a_request_for_none(tmp_path):
@@ -89,7 +98,7 @@ def test_while_a_job_is_pending_the_caption_says_measuring_and_no_size_shows_unt
     submit.release_all()
     sizes.poll()
 
-    assert sizes.campaign_text() == message("storage_campaign_total", size="1.0 MB")
+    assert sizes.campaign_text() == message("storage_campaign_total", size="1.0\u00a0MB")
     assert sizes.size_of(a).total == 2048
 
 
@@ -105,7 +114,7 @@ def test_only_the_newest_request_ever_shows_and_an_older_jobs_values_are_dropped
     sizes.request(tmp_path / "CampA", [a1])
     sizes.request(tmp_path / "CampB", [b1])
     job = {"A": submit.futures[0], "B": submit.futures[1]}
-    total_b = message("storage_campaign_total", size="2.0 MB")
+    total_b = message("storage_campaign_total", size="2.0\u00a0MB")
 
     job[order[0]].release()
     sizes.poll()
@@ -144,5 +153,5 @@ def test_a_failed_campaign_measurement_says_unknown_hides_every_size_and_a_later
     sizes.request(tmp_path / "Camp", [a])
     sizes.poll()
 
-    assert sizes.campaign_text() == message("storage_campaign_total", size="1.0 MB")
+    assert sizes.campaign_text() == message("storage_campaign_total", size="1.0\u00a0MB")
     assert sizes.size_of(a).total == 4096

@@ -22,6 +22,7 @@ from app.local_ai_vm import LocalAiViewModel
 from app.messages import MESSAGES
 from app.naming_mic import open_mic_track
 from app.naming_vm import NamingViewModel
+from app.notes_vm import NotesViewModel
 from app.paths import APP_NAME, project_root, startup_paths
 from app.players_box import PlayersBox
 from app.process_runner import IMPORT_CHILD, ProcessRunner, parse_import_event
@@ -93,6 +94,15 @@ def _storage_wiring(worker, home):
                 session_dir, submit=worker.submit, on_done=on_done),
             "make_share": lambda session_dir: ShareViewModel(
                 session_dir, submit=worker.submit, default_dir=home / "Documents")}
+
+
+def _notes_wiring():
+    """The Build notes dialog's view-model factory."""
+    def make_notes(session_dir, on_start):
+        return NotesViewModel(session_dir, on_start, app_dir=project_root(),
+                              ai_root=local_ai_dir(os.environ, Path.home()))
+
+    return make_notes
 
 
 def _update_wiring(settings_dir):
@@ -180,6 +190,7 @@ def main():
                                   make_viewer, make_handoff, on_finished=vm.session_finished,
                                   make_import=make_import, make_resplit=ResplitViewModel, chime=ClipPlayer(),
                                   open_file=play_clip, players=_make_players(), on_error=on_error,
+                                  make_notes=_notes_wiring(),
                                   **_storage_wiring(storage_worker, Path.home()))
 
     window = RecordingWindow(vm, run_setup=lambda mode, step: run_setup(
