@@ -90,7 +90,8 @@ def _table(party, game_master):
 
 def _name_entry(name, aliases):
     shown = [a for a in (_value(a) for a in aliases) if a]
-    return f"{_value(name)} (also called: {', '.join(shown)})" if shown else _value(name)
+    line = f'  - "{_value(name)}"'
+    return f"{line}; other names: " + ", ".join(f'"{a}"' for a in shown) if shown else line
 
 
 def _earlier(previous_summary, names_so_far):
@@ -99,7 +100,8 @@ def _earlier(previous_summary, names_so_far):
     else:
         lines = [f"- Summary of the previous part: {_value(previous_summary) or '(none given)'}"]
     if names_so_far:
-        lines.append("- Names used so far: " + "; ".join(_name_entry(n, a) for n, a in names_so_far))
+        lines.append("- Names used so far. Use one quoted name, never a whole line:")
+        lines += [_name_entry(n, a) for n, a in names_so_far]
     return lines
 
 

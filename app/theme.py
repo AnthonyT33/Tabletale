@@ -93,6 +93,7 @@ MIN_SIZES = {
     "local_ai": (600, 440),
     "build_notes": (600, 420),
     "build_notes_short": (520, 180),
+    "memory_review": (860, 560),
 }
 
 PALETTE = {

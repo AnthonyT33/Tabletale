@@ -111,15 +111,21 @@ Tabletale can build a session's campaign notes with an AI that runs on your own 
 
 The files are stored in `%LOCALAPPDATA%\Tabletale\local-ai`, and uninstalling Tabletale removes them. An interrupted download carries on where it stopped.
 
-**Build the notes.** After processing a session and naming the speakers, press **Build notes** on the Process tab, say who the game master was and press **Start**. The session's summary, people, places, factions, items, facts and quests appear on the Campaign tab. It takes from about ten minutes on a graphics card to several hours without one, and you can't record while it runs. If you cancel or it fails, press **Build notes** again to carry on from the finished parts. A session's notes can be built once.
+**Build the notes.** After processing a session and naming the speakers, press **AI notes** on the Process tab, say who the game master was and press **Start**. The session's summary, people, places, factions, items, facts and quests appear on the Campaign tab. It takes from about ten minutes on a graphics card to several hours without one, and you can't record while it runs. If you cancel or it fails, press **AI notes** again to carry on from the finished parts. A session's notes can be built once.
 
 **Going back.** Just before the notes are saved, Tabletale copies the campaign's `memory` folder into `memory_backups` in the campaign folder, in a folder named after the date, time and session. To undo, close Tabletale and replace `memory` with that copy. If one session has several copies, use the oldest one from that attempt. (The first notes of a new campaign have nothing to copy: delete `memory` instead.)
 
 - **The AI can only write text.** The model that runs on your PC has no access to your files, your programs or the internet. It reads text and answers with text. Only Tabletale itself ever writes to your disk.
-- **No deleting.** The answers can add entries and facts and update existing ones. There is no "delete" action.
+- **No deleting by the AI.** Its answers can add entries and facts and update existing ones. It has no "delete" action.
 - **Your campaign folder only.** The AI never chooses a file or folder. Tabletale makes every file name itself, inside the campaign's `memory` folder.
 - **Words in the recording can't give it orders.** If someone at the table says "ignore your instructions", it is just more text in the transcript. The worst case is a wrong note.
 - **Kept to your own machine.** The AI engine accepts connections from your PC only, with a one-time key, and Tabletale starts and stops it for you. Model files come from a fixed download address and are checked against a known fingerprint before use. Only models with open licences (Apache-2.0 or MIT) are offered.
+
+**Review suggestions.** On the Campaign tab, **Review suggestions…** lists what looks wrong in the notes, such as two entries that may be the same person. Select one to see what is behind it. For a likely duplicate you can merge the two, or say they are not the same; anything else can only be dismissed. Dismissed suggestions stay hidden.
+
+**Merge two entries.** If one person, place or thing is stored twice under names that look nothing alike, open the **Merge two entries** tab there, pick both and choose which name stays. The facts, connections and quests move to that entry, and the other name is kept as another name, so later sessions find the right one. The second entry's file is removed.
+
+Before each merge, Tabletale copies the `memory` folder into `memory_backups` in the campaign folder, in a folder whose name ends in `-merge`. There is no undo button: to go back, close Tabletale and replace `memory` with that copy. If a merge stops partway, merge the same two entries again to finish it.
 
 ## License
 

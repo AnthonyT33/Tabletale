@@ -72,7 +72,7 @@ def test_a_run_reports_each_step_and_part_then_counts_and_saves_after_one_copy(
     events = job.run()
 
     assert events == [step("start_ai"), step("write_notes"), *(progress(n, parts) for n in range(1, parts + 1)),
-                      step("save_notes"), {"type": "done", **counts}]
+                      step("write_recap"), step("save_notes"), {"type": "done", **counts}]
     assert job.engine.starts[0].events == [step("start_ai")]
     assert copies_when_saving_was_announced == []
     assert (job.campaign / "memory" / "log" / f"{SESSION}.toml").exists()
@@ -318,3 +318,44 @@ def test_a_session_outside_the_campaigns_sessions_folder_fails_and_writes_nothin
 
     assert events[-1] == {"type": "error", "kind": "failed"}
     assert snapshot(job.campaign) == before
+
+
+@pytest.mark.parametrize("recap, summary", [
+    pytest.param({"recap": "The road led to Thornwick."}, "The road led to Thornwick.", id="good-recap"),
+    pytest.param("stalled", "Part 1 summary. Part 2 summary.", id="recap-stalls"),
+])
+def test_the_recap_changes_neither_the_done_line_nor_what_the_events_say(tmp_path, recap, summary):
+    from core.ai_engine import EngineError
+    from core.memory_store import load_log
+    job = NotesJob(tmp_path)
+    write_store(job.campaign, (ent("person-randy", "Randy", role="pc"),))
+    job.transport.recap = EngineError(recap) if recap == "stalled" else recap
+
+    events = job.run()
+
+    assert len(job.transport.recaps) == 1
+    assert events[-1] == {"type": "done", "created": 3, "updated": 1, "facts": 4, "hooks": 2, "skipped": 0,
+                          "unusable": 0}
+    assert [entry.summary for entry in load_log(job.campaign)] == [summary]
+    assert [text for line in job.out.lines for text in strings_in(json.loads(line)) if "Thornwick" in text] == []
+    assert (job.engine.entered, job.engine.exited) == (1, 1)
+
+
+def test_a_cancel_while_the_summary_is_written_saves_nothing_and_the_next_run_asks_for_no_part(tmp_path):
+    job = NotesJob(tmp_path)
+    write_store(job.campaign, (ent("person-old", "Old Tom"),))
+    before = memory_of(job)
+    job.hooks["write_recap"] = job.cancel_now
+
+    events = job.run()
+
+    assert events == [step("start_ai"), step("write_notes"), progress(1, 2), progress(2, 2), step("write_recap"),
+                      {"type": "cancelled"}]
+    assert memory_of(job) == before and backups(job) == []
+    assert job.engine.entered == job.engine.exited
+
+    job.hooks.clear()
+    job.transport.parts.clear()
+    job.transport.recaps.clear()
+    assert job.run()[-1]["type"] == "done"
+    assert job.transport.parts == [] and len(job.transport.recaps) == 1

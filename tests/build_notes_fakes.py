@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from ai_pass_helpers import ClosableLines, chunk_obj, session_rows, write_transcript
+from ai_pass_helpers import ClosableLines, chunk_obj, is_recap_schema, session_rows, write_transcript
 from local_ai_fakes import Files, fetch
 from process_job_fakes import StdinPipe, make_app_dir
 from process_vm_fakes import Harness
@@ -95,22 +95,31 @@ class FakeEngine:
 
 
 class Transport:
-    """The HTTP seam under the real engine client; `replies[part]` is a record dict, raw text or an exception."""
+    """The HTTP seam under the real engine client; `replies[part]` is a record dict, raw text or an exception.
+
+    `recap` takes the same three kinds for the recap request, which is kept in `recaps` only.
+    """
 
     def __init__(self):
         self.replies = {}
         self.prompts = []
         self.parts = []
         self.timeouts = []
+        self.recap = "no recap"
+        self.recaps = []
 
     def open(self, url, headers, body, timeout):
         payload = body if isinstance(body, dict) else json.loads(body)
         user = payload["messages"][1]["content"]
-        part = int(re.search(r"^# Transcript part (\d+) of", user, re.M).group(1))
-        self.prompts.append(user)
-        self.parts.append(part)
-        self.timeouts.append(timeout)
-        reply = self.replies.get(part, chunk_obj(part))
+        if is_recap_schema(payload["response_format"]["json_schema"]["schema"]):
+            self.recaps.append(user)
+            reply = self.recap
+        else:
+            part = int(re.search(r"^# Transcript part (\d+) of", user, re.M).group(1))
+            self.prompts.append(user)
+            self.parts.append(part)
+            self.timeouts.append(timeout)
+            reply = self.replies.get(part, chunk_obj(part))
         if isinstance(reply, BaseException):
             raise reply
         text = reply if isinstance(reply, str) else json.dumps(reply)

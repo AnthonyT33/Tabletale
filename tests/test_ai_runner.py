@@ -248,9 +248,13 @@ def stop_events(rig):
 @pytest.mark.parametrize("kind", ["large_gpu", "small_gpu", "small_cpu"])
 def test_command_is_the_exact_loopback_argv_with_all_layers_on_the_gpu_or_none(ar, files, kind):
     binary, model = files
-    assert ar.server_command(binary, model, PORT, option(kind)) == (
+    argv = list(ar.server_command(binary, model, PORT, option(kind)))
+    cache = argv.index("--cache-ram")
+    assert argv[cache + 1] == "0"
+    del argv[cache:cache + 2]
+    assert argv == [
         str(binary), "--model", str(model), "--host", "127.0.0.1", "--port", "50123", "--ctx-size", "12288",
-        "--n-gpu-layers", LAYERS[kind], "--parallel", "1", "--jinja", "--no-webui")
+        "--n-gpu-layers", LAYERS[kind], "--parallel", "1", "--jinja", "--no-webui"]
 
 
 @pytest.mark.parametrize("over", [

@@ -129,6 +129,7 @@ MESSAGES = {
     "process_step_speakers_combining": "Putting it all together…",
     "process_step_start_ai": "Starting the AI…",
     "process_step_write_notes": "Writing notes…",
+    "process_step_write_recap": "Writing the session summary…",
     "process_step_save_notes": "Saving the notes…",
     "process_step_percent": "{percent}%",
     "process_step_percent_left": "{percent}%, {left}",
@@ -643,12 +644,12 @@ MESSAGES = {
                               "Open Setup and choose \"Add a campaign\" with the same name to save them again."),
     "home_memory_unreadable": ("Couldn't read the campaign memory file {path}, so the story so far can't be "
                                "shown. Fix or move that file, then open Home again."),
-    "home_story_empty": ("The story so far shows here after you press Build notes on the Process tab, or save "
+    "home_story_empty": ("The story so far shows here after you press AI notes on the Process tab, or save "
                          "your AI's reply for a session in the AI hand-off window."),
     "encyclopedia_search": "Search people, places, facts and quests",
     "encyclopedia_back": "Back",
     "encyclopedia_no_campaign": "Choose or create a campaign at the top to see its encyclopedia.",
-    "encyclopedia_empty": ("This campaign's encyclopedia is empty so far. To fill it in, press Build notes on "
+    "encyclopedia_empty": ("This campaign's encyclopedia is empty so far. To fill it in, press AI notes on "
                            "the Process tab, or save your AI's reply in the AI hand-off window."),
     "encyclopedia_unreadable": ("Couldn't read the campaign memory file {path}, so the encyclopedia can't be "
                                 "shown. Fix or move that file, then open Campaign again."),
@@ -883,7 +884,7 @@ MESSAGES = {
                        "campaigns is sent."),
     "ai_models_tested": AI_MODELS_TESTED,
     "local_ai_downloading": "Downloading the AI model {model}.",
-    "local_ai_build_notes": "It writes a session's notes when you press Build notes on the Process tab.",
+    "local_ai_build_notes": "It writes a session's notes when you press AI notes on the Process tab.",
     "local_ai_keep_open": ("You can't record while this runs. Cancel at any time: the download carries on from "
                            "here next time."),
     "local_ai_progress": "{received} of {total}",
@@ -905,8 +906,8 @@ MESSAGES = {
     "local_ai_cancel": "Cancel",
     "local_ai_close": "Close",
     "local_ai_other": "Get the other model",
-    "build_notes_button": "Build notes…",
-    "build_notes_title": "Build notes: {session}",
+    "build_notes_button": "AI notes…",
+    "build_notes_title": "AI notes: {session}",
     "build_notes_intro": ("The AI on this PC reads the transcript and adds this session's summary, people, places, "
                           "items, facts and quests to the Campaign tab. Nothing leaves your PC."),
     "build_notes_before": ("Name the voices first, because the notes use those names. A session's notes can be "
@@ -932,40 +933,97 @@ MESSAGES = {
     "build_notes_running": ("Building notes for {session}. It can take a while before the first percentage shows. "
                             "You can keep using your PC."),
     "build_notes_close_confirm": ("Notes are still being built. Stop and close the app? Finished parts are kept, "
-                                  "and you can press Build notes later to carry on."),
+                                  "and you can press AI notes later to carry on."),
     "build_notes_done": ("Notes saved for {session}. New entries: {created}. Changed entries: {updated}. "
                          "Facts: {facts}. Quests: {hooks}. Open the Campaign tab to read them."),
     "build_notes_done_unusable": ("Parts of the session that couldn't be used: {unusable}. Something may be "
                                   "missing."),
-    "build_notes_cancelled": "Stopped. The finished parts are kept: press Build notes to carry on.",
+    "build_notes_cancelled": "Stopped. The finished parts are kept: press AI notes to carry on.",
     "build_notes_not_ready": ("The AI files for this PC aren't ready. Open Setup, choose Local AI and download "
-                              "them, then press Build notes again."),
-    "build_notes_start_failed": ("The AI couldn't start. Close games and other heavy programs, then press Build "
+                              "them, then press AI notes again."),
+    "build_notes_start_failed": ("The AI couldn't start. Close games and other heavy programs, then press AI "
                                  "notes again. If it keeps failing, use the smaller model (download it in Setup, "
-                                 "Local AI, then choose it in Build notes) or use AI hand-off."),
+                                 "Local AI, then choose it in AI notes) or use AI hand-off."),
     "build_notes_key_not_enforced": ("The AI didn't accept its safety key, so it wasn't used. Restart the PC and "
                                      "try again. If it keeps failing, use the AI hand-off."),
-    "build_notes_stopped_partway": ("The AI stopped working partway. Finished parts are kept: press Build notes "
+    "build_notes_stopped_partway": ("The AI stopped working partway. Finished parts are kept: press AI notes "
                                     "to carry on. If it stops at the same place again, use the AI hand-off."),
     "build_notes_too_slow": ("The AI is too slow on this PC for part of this session. Finished parts are kept: "
-                             "close other programs and press Build notes to carry on, or use the AI hand-off."),
+                             "close other programs and press AI notes to carry on, or use the AI hand-off."),
     "build_notes_transcript_unreadable": ("Couldn't read this session's transcript. Press Process again, then "
-                                          "Build notes."),
+                                          "AI notes."),
     "build_notes_no_speech": ("There is no speech in this transcript to make notes from. Check it with Open "
                               "transcript."),
     "build_notes_nothing_usable": ("The AI's answers couldn't be used for this session, and trying again won't "
                                    "change that. Use the AI hand-off instead."),
-    "build_notes_game_master_unknown": ("Couldn't read who the game master is. Press Build notes and choose "
+    "build_notes_game_master_unknown": ("Couldn't read who the game master is. Press AI notes and choose "
                                         "again."),
     "build_notes_campaign_file_unusable": ("Couldn't read this campaign's settings. Open Setup and choose \"Add a "
                                            "campaign\" with the same name to save them again."),
     "build_notes_memory_unusable": ("Couldn't read or update the campaign memory. Open the Campaign tab: it names "
-                                    "the file to fix. Then press Build notes again."),
+                                    "the file to fix. Then press AI notes again."),
     "build_notes_backup_failed": ("Couldn't make a safety copy of the campaign memory, so nothing was changed. "
-                                  "Free some disk space and press Build notes again; the finished parts are kept."),
+                                  "Free some disk space and press AI notes again; the finished parts are kept."),
     "build_notes_disk_failed": ("Couldn't save a file. Free some disk space, check that you can save in the "
-                                "campaign folder, then press Build notes to carry on."),
-    "build_notes_failed": ("Something went wrong while building the notes. Finished parts are kept: press Build "
+                                "campaign folder, then press AI notes to carry on."),
+    "build_notes_failed": ("Something went wrong while building the notes. Finished parts are kept: press AI "
                            "notes to carry on."),
     "build_notes_launch_failed": "Couldn't start building notes. Restart Tabletale and try again.",
+    "memory_review_button": "Review suggestions…",
+    "memory_review_title": "Review suggestions: {campaign}",
+    "memory_review_intro": ("Tabletale checked this campaign's notes for likely mistakes. Nothing changes until "
+                            "you choose. Dismissed suggestions stay hidden."),
+    "memory_review_tab": "Suggestions ({count})",
+    "memory_review_merge_tab": "Merge two entries",
+    "memory_review_high": "Likely",
+    "memory_review_medium": "Possible",
+    "memory_review_low": "Unsure",
+    "memory_review_row": "{confidence}: {text}",
+    "memory_review_merge_ask": "Merge…",
+    "memory_review_not_same": "Not the same",
+    "memory_review_dismiss": "Dismiss",
+    "memory_review_details": "Details",
+    "memory_review_info_only": ("Tabletale can't fix this kind for you. Dismiss it if the note is fine, or leave "
+                                "it here."),
+    "memory_review_note": '"{text}" ({session})',
+    "memory_review_more": "and {count} more",
+    "memory_review_entry": "{name} ({descriptor}; facts: {count})",
+    "memory_review_rows_empty": ("No suggestions right now. If something is stored twice under different names, "
+                                 "open Merge two entries."),
+    "memory_review_hidden": "Dismissed suggestions: {count}.",
+    "memory_review_manual_intro": ("Is one person, place or thing stored twice under different names? Pick "
+                                   "both."),
+    "memory_review_first": "First entry",
+    "memory_review_second": "Second entry",
+    "memory_review_filter": "Type part of a name",
+    "memory_review_picked": "Picked: {entry}",
+    "memory_review_pick_first": "Pick the first entry. The ones it can be merged with then show here.",
+    "memory_review_no_second": "There is no other entry of this kind to merge with.",
+    "memory_review_question": "Which name should stay?",
+    "memory_review_preview": ("{drop} becomes part of {keep}. Its facts, connections and quests move over, and "
+                              "\"{drop_name}\" stays as another name, so later sessions find the right entry."),
+    "memory_review_players": ("One is marked as played by {first} and the other by {second}. The merged entry "
+                              "will say {player}."),
+    "memory_review_copy_first": "A copy of the campaign memory is made first. There is no undo button.",
+    "memory_review_confirm": "Merge",
+    "memory_review_cancel": "Cancel",
+    "memory_review_merged": 'Merged: "{drop}" is now part of "{keep}". A copy from before is in {folder}.',
+    "memory_review_busy": ("Tabletale is working on a session. You can look around, but nothing can be changed "
+                           "here until it finishes."),
+    "memory_review_not_started": ("Couldn't make a safety copy of the campaign memory, so nothing was changed. "
+                                  "Free some disk space, check that you can save files in {folder}, then try "
+                                  "again."),
+    "memory_review_unfinished": ("The merge stopped partway. Nothing was lost: merge the same two entries again "
+                                 "to finish it. A copy from before is in {folder}."),
+    "memory_review_entry_gone": "One of these entries isn't there any more. The list has been updated.",
+    "memory_review_not_saved": ("Couldn't save your answer. Check that you can save files in {folder}, then try "
+                                "again."),
+    "memory_review_answers_unreadable": ("Couldn't read your earlier answers in {path}, so dismissed suggestions "
+                                         "show again and new answers can't be saved. Fix or move that file, then "
+                                         "open this again."),
+    "memory_review_unreadable": ("Couldn't read the campaign memory file {path}. Fix or move that file, then open "
+                                 "this again."),
+    "memory_review_players_unreadable": ("Couldn't read who plays whom, so suggestions about players are "
+                                         "missing. Open Setup and choose \"Add a campaign\" with the same name "
+                                         "to save them again."),
 }

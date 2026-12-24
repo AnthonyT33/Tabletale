@@ -81,11 +81,11 @@ def test_memory_comes_from_the_parts_own_lines_and_the_carry_over_from_earlier_p
     assert previous_line("Part 2 summary.") in earlier[3]
     assert previous_line("Part 1 summary.") not in earlier[3]
     assert not any(line.startswith("- Names used so far") for line in earlier[1])
-    names = next(line for line in earlier[3] if line.startswith("- Names used so far"))
-    assert names.count("Randy (also called: Moonshae man)") == 1
-    assert names.count("Randy") == 1
-    assert names.index("Randy") < names.index("Lord Vael")
-    assert "Thornwick" in names and "Ra" in names
+    names = [line for line in earlier[3] if line.startswith('  - "')]
+    randy = '  - "Randy"; other names: "Moonshae man"'
+    assert [line for line in names if line.startswith('  - "Randy"')] == [randy]
+    assert names.index(randy) < names.index('  - "Lord Vael"')
+    assert '  - "Thornwick"' in names and '  - "Ra"' in names
 
 
 LONE_SURROGATE = ('{"session_summary": "\\ud800", "in_world_date": "", "entities": [], "facts": [], '

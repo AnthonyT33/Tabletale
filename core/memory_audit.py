@@ -122,6 +122,11 @@ def _rank(entity):
     return (0 if entity.role == "pc" else 1, -len(entity.facts), first, entity.id)
 
 
+def merge_direction(a, b):
+    """`(source, target)` for merging two entries: the target is the one to keep."""
+    return (a, b) if _rank(a) > _rank(b) else (b, a)
+
+
 def _compare(a, b):
     """`(confidence, verb, x, y)` for one pair of names, or None."""
     (text_a, words_a, key_a), (text_b, words_b, key_b) = a, b
@@ -157,7 +162,7 @@ def _merges(entities, found):
             key_a, key_b = _key(a.player), _key(b.player)
             if a.role == b.role == "pc" and key_a and key_b and key_a != key_b:
                 continue
-            source, target = (a, b) if _rank(a) > _rank(b) else (b, a)
+            source, target = merge_direction(a, b)
             evidence = _evidence(names[source.id], names[target.id])
             if evidence is None or not found.allowed(_pid("duplicate_entity", *sorted([a.id, b.id]))):
                 continue

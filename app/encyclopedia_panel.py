@@ -1,5 +1,5 @@
 """The Campaign part of the window: a thin PySide6 view over EncyclopediaViewModel."""
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -33,6 +33,8 @@ def make_list(delegate=EntriesDelegate):
 
 
 class EncyclopediaPanel(QWidget):
+    review_requested = Signal()
+
     def __init__(self, vm):
         super().__init__()
         self.vm = vm
@@ -77,13 +79,25 @@ class EncyclopediaPanel(QWidget):
         content = QVBoxLayout(self.content)
         content.setContentsMargins(0, 0, 0, 0)
         set_spacing(content, gap="md")
-        content.addWidget(self.search)
+        content.addLayout(self._build_search_row())
         content.addLayout(body, 1)
         layout = QVBoxLayout(self)
         set_spacing(layout, "lg", "md")
         layout.addWidget(self.message)
         layout.addWidget(self.content, 1)
+        self.setTabOrder(self.search, self.review)
         self.refresh()
+
+    def _build_search_row(self):
+        """The search box, then Review suggestions… at its end, where it adds no height."""
+        self.review = QPushButton(MESSAGES["memory_review_button"])
+        self.review.clicked.connect(lambda _=False: self.review_requested.emit())
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        set_spacing(row, gap="sm")
+        row.addWidget(self.search, 1)
+        row.addWidget(self.review)
+        return row
 
     def _build_tabs(self):
         """The category chips: a fixed grid of two columns, so a changing count never moves anything."""
@@ -124,6 +138,7 @@ class EncyclopediaPanel(QWidget):
             label.setVisible(bool(text))
         self.back.setEnabled(state.back_enabled)
         self.new.setEnabled(state.new_enabled)
+        self.review.setVisible(state.review_enabled)
         self._show_tabs(state)
         self._select(state.selected)
 

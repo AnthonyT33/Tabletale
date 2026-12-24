@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.campaign import toml_string
+from core.memory_names import clean_aliases, name_key as name_key
 
 MEMORY_DIR = "memory"
 KINDS = ("person", "place", "faction", "item", "thread")
@@ -306,7 +307,10 @@ def _toml_files(folder):
 
 
 def load_store(campaign_dir):
-    """Read the campaign's memory folder; never writes. No folder gives an empty store."""
+    """Read the campaign's memory folder; never writes. No folder gives an empty store.
+
+    Aliases the model copied with their brackets are left out; the files keep them until next written.
+    """
     memory = Path(campaign_dir) / MEMORY_DIR
     empty = MemoryStore({}, (), frozenset())
     if not memory.exists():
@@ -324,7 +328,7 @@ def load_store(campaign_dir):
     hooks = _read(hooks_path, _hooks) if hooks_path.exists() else ()
     log = memory / "log"
     sessions = frozenset(p.stem for p in _toml_files(log)) if log.is_dir() else frozenset()
-    return MemoryStore(entities, hooks, sessions)
+    return MemoryStore(clean_aliases(entities), hooks, sessions)
 
 
 def load_log(campaign_dir):

@@ -1,10 +1,10 @@
-"""The audit's files: `audit.json` and `audit.md` written from the store, and the rejected-suggestions list read."""
+"""The audit's files: `audit.json` and `audit.md` written from the store, and the rejected-suggestions list."""
 import json
 from pathlib import Path
 
 from core.memory_audit import CONFIDENCES, audit_memory, fold
 from core.memory_paths import MemoryPathError, memory_path, write_memory_text
-from core.memory_store import MEMORY_DIR, load_log, load_store
+from core.memory_store import MEMORY_DIR, CampaignMemoryError, load_log, load_store
 
 AUDIT_JSON = "audit.json"
 AUDIT_MD = "audit.md"
@@ -21,15 +21,15 @@ def _no_duplicate_keys(pairs):
     return dict(pairs)
 
 
-def read_rejected(campaign_dir):
-    """`(ids, status)` from `audit_rejected.json`; status is "none", "ok" or "unreadable". Never writes or raises."""
-    unreadable = frozenset(), "unreadable"
+def _read_answers(campaign_dir):
+    """`(data, status)` from `audit_rejected.json`; `data` is the whole object, with a "rejected" list."""
+    unreadable = None, "unreadable"
     try:
         path = memory_path(campaign_dir, REJECTED_FILE)
     except MemoryPathError:
         return unreadable
     if not path.exists():
-        return frozenset(), "none"
+        return {"rejected": []}, "none"
     try:
         data = json.loads(path.read_bytes().decode("utf-8-sig"), object_pairs_hook=_no_duplicate_keys)
     except (OSError, ValueError, RecursionError):
@@ -37,7 +37,27 @@ def read_rejected(campaign_dir):
     rejected = data.get("rejected") if isinstance(data, dict) else None
     if not isinstance(rejected, list) or not all(isinstance(i, str) for i in rejected):
         return unreadable
-    return frozenset(rejected), "ok"
+    return data, "ok"
+
+
+def read_rejected(campaign_dir):
+    """`(ids, status)` from `audit_rejected.json`; status is "none", "ok" or "unreadable". Never writes or raises."""
+    data, status = _read_answers(campaign_dir)
+    return frozenset(data["rejected"] if data else ()), status
+
+
+def reject(campaign_dir, proposal_id):
+    """Add one id to `audit_rejected.json`, keeping everything else in it.
+
+    An unreadable file raises CampaignMemoryError and is left alone, so earlier answers are never wiped.
+    """
+    data, status = _read_answers(campaign_dir)
+    if status == "unreadable":
+        raise CampaignMemoryError("memory_file_unusable", Path(campaign_dir) / MEMORY_DIR / REJECTED_FILE)
+    if proposal_id in data["rejected"]:
+        return
+    data["rejected"].append(proposal_id)
+    write_memory_text(campaign_dir, REJECTED_FILE, json.dumps(data, indent=2) + "\n")
 
 
 def audit_json(audit, rejected_status):

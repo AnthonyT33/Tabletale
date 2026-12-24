@@ -12,6 +12,8 @@ from app.encyclopedia_panel import EncyclopediaPanel
 from app.home_panel import HomePanel
 from app.home_vm import record_button
 from app.local_ai_dialog import LocalAiDialog
+from app.memory_review_dialog import MemoryReviewDialog
+from app.memory_review_widgets import waiting
 from app.messages import MESSAGES, TRACK_NAMES
 from app.notes_widgets import ElidedLabel, NotesGroup
 from app.paths import APP_NAME
@@ -119,6 +121,7 @@ class RecordingWindow(QWidget):
         self.tabs.addTab(self._build_process_part(process_vm), MESSAGES["shell_process_tab"])
         if self.encyclopedia_vm is not None:
             self.encyclopedia = EncyclopediaPanel(self.encyclopedia_vm)
+            self.encyclopedia.review_requested.connect(self._open_review)
             self.tabs.addTab(self.encyclopedia, MESSAGES["shell_campaign_tab"])
         self.tabs.currentChanged.connect(self._tab_changed)
         layout.addWidget(self.tabs, 1)
@@ -221,6 +224,18 @@ class RecordingWindow(QWidget):
         _set_quiet(self.record, not self._button.starts or on_process)
         if self.process_panel is not None:
             self.process_panel.auto_box.setVisible(on_process)
+
+    def _open_review(self):
+        """Run the review dialog, then show the Campaign tab what it changed."""
+        with waiting():
+            vm = self.encyclopedia_vm.open_review()
+            dialog = None if vm is None else MemoryReviewDialog(vm, self)
+        if dialog is None:
+            return
+        dialog.exec()
+        dialog.deleteLater()
+        self._tab_changed(self.tabs.currentIndex())
+        self.encyclopedia.review.setFocus()
 
     def _record_clicked(self):
         self.tabs.setCurrentWidget(self._process_part)

@@ -32,6 +32,7 @@ class EncyclopediaState:
     tab: int = 0
     selected: int = -1
     new_enabled: bool = False
+    review_enabled: bool = False
 
 
 def _row(index, rows):
@@ -43,7 +44,8 @@ def _row(index, rows):
 class EncyclopediaViewModel:
     """Read-only view of one campaign's memory store, re-read on `load`."""
 
-    def __init__(self):
+    def __init__(self, make_review=None):
+        self._make_review = make_review
         self._loaded = _NEVER
         self._query = ""
         self._tab = 0
@@ -75,7 +77,15 @@ class EncyclopediaViewModel:
             page_empty="" if self._page else MESSAGES["encyclopedia_pick"],
             back_enabled=bool(self._history),
             tabs=self._tab_labels(), tab_dimmed=tuple(i > 0 and n == 0 for i, n in enumerate(self._counts)),
-            tab=self._tab, selected=self._selected(), new_enabled=bool(self._log))
+            tab=self._tab, selected=self._selected(), new_enabled=bool(self._log),
+            review_enabled=self._reviewable())
+
+    def _reviewable(self):
+        return self._make_review is not None and not self._message
+
+    def open_review(self):
+        """The review dialog's view-model for the loaded campaign, or None when there is nothing to review."""
+        return self._make_review(self._loaded) if self._reviewable() else None
 
     def _tab_labels(self):
         names = (MESSAGES["encyclopedia_tab_all"], *(ENCYCLOPEDIA_GROUPS[t] for t in TABS[1:]))

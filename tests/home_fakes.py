@@ -4,13 +4,13 @@ from pathlib import Path
 from encyclopedia_fakes import BF_BRIEFING, write_bf
 from memory_select_fakes import ent, hk, write_store
 
+from app.messages import MESSAGES
 from core.campaign import save_campaign
 
 PARTY = {"Dee": "Narrator", "Ann": "Pip", "Bo": "  ", "Cal": "Rook\n  the  Bold"}
 
 NO_CAMPAIGN = "Choose or create a campaign at the top to see it here."
-STORY_EMPTY = ("The story so far shows here after you press Build notes on the Process tab, "
-               "or save your AI's reply for a session in the AI hand-off window.")
+STORY_EMPTY = MESSAGES["home_story_empty"]
 PARTY_UNREADABLE = ("Couldn't read who plays whom from this campaign's settings. "
                     "Open Setup and choose \"Add a campaign\" with the same name to save them again.")
 BRIEFING_HEADINGS = ("Last sessions", "People and factions to remember", "Quests afoot")

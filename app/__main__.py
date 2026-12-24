@@ -19,6 +19,7 @@ from app.handoff_vm import load_guides, make_handoff_vm
 from app.home_vm import HomeViewModel
 from app.import_vm import ImportViewModel
 from app.local_ai_vm import LocalAiViewModel
+from app.memory_review_vm import MemoryReviewViewModel
 from app.messages import MESSAGES
 from app.naming_mic import open_mic_track
 from app.naming_vm import NamingViewModel
@@ -103,6 +104,15 @@ def _notes_wiring():
                               ai_root=local_ai_dir(os.environ, Path.home()))
 
     return make_notes
+
+
+def _encyclopedia_wiring(process):
+    """The Campaign tab's view-model and its review dialog's factory; `process` is as in `_recording_wiring`."""
+    def make_review(campaign_dir):
+        return MemoryReviewViewModel(campaign_dir, app_dir=project_root(), busy=lambda: process().running(),
+                                     now=datetime.now)
+
+    return EncyclopediaViewModel(make_review=make_review)
 
 
 def _update_wiring(settings_dir):
@@ -195,7 +205,7 @@ def main():
 
     window = RecordingWindow(vm, run_setup=lambda mode, step: run_setup(
         vm, launch, settings_dir, default_root, mode, step), process_vm=process_vm,
-        encyclopedia_vm=EncyclopediaViewModel(), home_vm=HomeViewModel(),
+        encyclopedia_vm=_encyclopedia_wiring(lambda: process_vm), home_vm=HomeViewModel(),
         update_vm=_update_wiring(settings_dir), diagnostics_vm=diagnostics_vm,
         local_ai_vm=_local_ai_wiring(on_error))
     window.show()

@@ -6,40 +6,31 @@ from build_notes_fakes import NotesHarness, done_line
 from process_vm_fakes import ORDER, FakeChimePlayer, Harness, begin_relabel, step, step_progress
 from test_process_runner import release_reader_threads  # noqa: F401
 
+from app.messages import MESSAGES
+
 DONE_TEXT = ("Notes saved for S1. New entries: 3. Changed entries: 1. Facts: 5. Quests: 2. "
              "Open the Campaign tab to read them.")
-CANCELLED_TEXT = "Stopped. The finished parts are kept: press Build notes to carry on."
-FAILED_TEXT = "Something went wrong while building the notes. Finished parts are kept: press Build notes to carry on."
-NOT_READY = ("The AI files for this PC aren't ready. Open Setup, choose Local AI and download them, "
-             "then press Build notes again.")
-NO_START = ("The AI couldn't start. Close games and other heavy programs, then press Build notes again. "
-            "If it keeps failing, use the smaller model (download it in Setup, Local AI, then choose it in "
-            "Build notes) or use AI hand-off.")
-PARTWAY = ("The AI stopped working partway. Finished parts are kept: press Build notes to carry on. "
-           "If it stops at the same place again, use the AI hand-off.")
-TOO_SLOW = ("The AI is too slow on this PC for part of this session. Finished parts are kept: close other "
-            "programs and press Build notes to carry on, or use the AI hand-off.")
-BAD_MEMORY = ("Couldn't read or update the campaign memory. Open the Campaign tab: it names the file to fix. "
-              "Then press Build notes again.")
+CANCELLED_TEXT = MESSAGES["build_notes_cancelled"]
+FAILED_TEXT = MESSAGES["build_notes_failed"]
+NOT_READY = MESSAGES["build_notes_not_ready"]
+NO_START = MESSAGES["build_notes_start_failed"]
+PARTWAY = MESSAGES["build_notes_stopped_partway"]
+TOO_SLOW = MESSAGES["build_notes_too_slow"]
+BAD_MEMORY = MESSAGES["build_notes_memory_unusable"]
 ERROR_TEXTS = {
     "binary_missing": NOT_READY, "model_missing": NOT_READY, "no_usable_model": NOT_READY,
     "start_failed": NO_START, "exited": NO_START, "not_ready": NO_START,
-    "key_not_enforced": ("The AI didn't accept its safety key, so it wasn't used. Restart the PC and try again. "
-                         "If it keeps failing, use the AI hand-off."),
+    "key_not_enforced": MESSAGES["build_notes_key_not_enforced"],
     "offline": PARTWAY, "server": PARTWAY, "stalled": TOO_SLOW, "deadline": TOO_SLOW,
-    "transcript_unreadable": "Couldn't read this session's transcript. Press Process again, then Build notes.",
-    "no_speech": "There is no speech in this transcript to make notes from. Check it with Open transcript.",
-    "nothing_usable": ("The AI's answers couldn't be used for this session, and trying again won't change that. "
-                       "Use the AI hand-off instead."),
-    "game_master_unknown": "Couldn't read who the game master is. Press Build notes and choose again.",
-    "campaign_file_unusable": ("Couldn't read this campaign's settings. Open Setup and choose \"Add a campaign\" "
-                               "with the same name to save them again."),
+    "transcript_unreadable": MESSAGES["build_notes_transcript_unreadable"],
+    "no_speech": MESSAGES["build_notes_no_speech"],
+    "nothing_usable": MESSAGES["build_notes_nothing_usable"],
+    "game_master_unknown": MESSAGES["build_notes_game_master_unknown"],
+    "campaign_file_unusable": MESSAGES["build_notes_campaign_file_unusable"],
     "memory_file_unusable": BAD_MEMORY, "memory_block_missing": BAD_MEMORY, "memory_block_unreadable": BAD_MEMORY,
-    "memory_session_saved": "This session's notes are already in the Campaign tab. Open it to read them.",
-    "backup_failed": ("Couldn't make a safety copy of the campaign memory, so nothing was changed. Free some disk "
-                      "space and press Build notes again; the finished parts are kept."),
-    "disk_failed": ("Couldn't save a file. Free some disk space, check that you can save in the campaign folder, "
-                    "then press Build notes to carry on."),
+    "memory_session_saved": MESSAGES["build_notes_already_saved"],
+    "backup_failed": MESSAGES["build_notes_backup_failed"],
+    "disk_failed": MESSAGES["build_notes_disk_failed"],
     "failed": FAILED_TEXT, "a_kind_from_a_newer_child": FAILED_TEXT,
 }
 
@@ -220,3 +211,23 @@ def test_the_done_chime_plays_after_a_finished_notes_run_and_not_after_a_cancel(
     h.end({"type": "cancelled"} if cancel else done_line())
 
     assert len(player.paths) == plays
+
+
+def test_writing_the_session_summary_shows_no_percent_or_time_left_and_never_a_stall_warning(tmp_path):
+    h = NotesHarness(tmp_path)
+    h.start_notes()
+    said = h.popen.proc.stdout
+    said.feed(step("write_notes"), step_progress(1, 4))
+    h.tick_until(1000.0, lambda s: s.step_detail != "")
+    said.feed(step_progress(4, 4))
+    h.tick_until(1060.0, lambda s: s.step_detail.startswith("100"))
+
+    said.feed(step("write_recap"))
+    state = h.tick_until(1100.0, lambda s: s.step != "Writing notes…")
+
+    assert state.step == "Writing the session summary…"
+    assert (state.step_detail, state.run_left) == ("", "")
+    state = h.vm.tick(1100.0 + 11 * 60)
+    assert state.stalled is False
+    assert (state.step_detail, state.run_left) == ("", "")
+    assert state.status == message("build_notes_running", session="S1")

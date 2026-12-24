@@ -9,11 +9,11 @@ from encyclopedia_fakes import (AF_GUILD_PAGE, AF_INDEX, BF_BRIEFING, BF_CAST_AN
 from memory_select_fakes import S1, S2, S3, S4, align, break_memory, ent, fct, write_store
 from processing_fakes import snapshot
 
+from app.messages import MESSAGES
 from core.memory_store import entity_toml
 
 NO_CAMPAIGN = "Choose or create a campaign at the top to see its encyclopedia."
-EMPTY = ("This campaign's encyclopedia is empty so far. To fill it in, press Build notes on the "
-         "Process tab, or save your AI's reply in the AI hand-off window.")
+EMPTY = MESSAGES["encyclopedia_empty"]
 
 
 def unreadable(path):

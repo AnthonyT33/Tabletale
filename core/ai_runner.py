@@ -73,7 +73,9 @@ def server_command(binary, model, port, option):
         raise ValueError("this option has no local engine")
     layers = GPU_LAYERS_ALL if option.device == "cuda" else 0
     return (str(binary), "--model", str(model), "--host", LOOPBACK, "--port", str(port),
-            "--ctx-size", str(CTX_TOKENS), "--n-gpu-layers", str(layers), "--parallel", "1", "--jinja", "--no-webui")
+            "--ctx-size", str(CTX_TOKENS), "--n-gpu-layers", str(layers), "--parallel", "1", "--jinja", "--no-webui",
+            # The server's prompt cache otherwise holds up to 8 GiB of system RAM.
+            "--cache-ram", "0")
 
 
 def server_env(base, key):

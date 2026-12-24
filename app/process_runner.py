@@ -17,7 +17,7 @@ from core.session import is_single_component
 CHILD = (sys.executable, "-m", "app.process_job")
 IMPORT_CHILD = (sys.executable, "-m", "app.import_job")
 NOTES_CHILD = (sys.executable, "-m", "app.notes_job")
-NOTES_STEPS = ("start_ai", "write_notes", "save_notes")
+NOTES_STEPS = ("start_ai", "write_notes", "write_recap", "save_notes")
 NOTES_COUNTS = ("created", "updated", "facts", "hooks", "skipped", "unusable")
 CREATE_NO_WINDOW = 0x08000000
 STAGE_NAMES = ("mic", "game", "speakers", "render")

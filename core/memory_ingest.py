@@ -1,15 +1,16 @@
 """Applying one session's pasted memory block to the campaign's memory store."""
 import json
-import unicodedata
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from core.fileio import atomic_write_text
 from core.handoff_files import unix_newlines
+from core.memory_names import bare_name, borrowed_keys, plays_pairs, real_aliases
 from core.memory_paste import parse_block, split_paste
 from core.memory_store import (ALIGNED_KINDS, ALIGNMENTS, HOOK_STATUSES, KINDS, MEMORY_DIR, ROLES,
                                AlignmentChange, CampaignMemoryError, Entity, Fact, Hook, Link,
-                               current_alignment, entity_toml, hooks_toml, load_store, log_toml, make_id)
+                               current_alignment, entity_toml, hooks_toml, load_store, log_toml, make_id,
+                               name_key)
 
 
 @dataclass(frozen=True)
@@ -37,10 +38,6 @@ def _squash(text):
     return " ".join(text.split())
 
 
-def _key(text):
-    return unicodedata.normalize("NFC", _squash(text)).casefold()
-
-
 def _is_text(value):
     return isinstance(value, str) and bool(value.strip())
 
@@ -52,8 +49,9 @@ class _Applier:
         self.hooks = list(store.hooks)
         self.party = {}
         for player, character in party.items():
-            if _key(character):
-                self.party.setdefault(_key(character), player)
+            if name_key(character):
+                self.party.setdefault(name_key(character), player)
+        self.plays = plays_pairs(self.ents.values(), party)
         self.touched = {}
         self.created, self.facts, self.hook_ids, self.rejected = [], [], [], []
         self.position = 0
@@ -75,10 +73,10 @@ class _Applier:
         if not isinstance(ref, str):
             return []
         found = [ref] if ref in self.ents else []
-        key = _key(ref)
+        key = name_key(bare_name(ref, self.plays))
         if key:
             found += [i for i, e in self.ents.items()
-                      if i not in found and key in {_key(n) for n in (e.name, *e.aliases)}]
+                      if i not in found and key in {name_key(n) for n in (e.name, *e.aliases)}]
         return found
 
     def _one(self, ref):
@@ -110,7 +108,14 @@ class _Applier:
             if record_id not in self.ents:
                 raise _Reject("unknown_id")
             target = record_id
+        raw_name = name or ""
+        name = bare_name(raw_name, self.plays)
+        if record_id is None:
+            borrowed = borrowed_keys(name_key(name), aliases, self.plays)
         else:
+            borrowed = borrowed_keys(name_key(self.ents[target].name), [raw_name, *aliases], self.plays)
+        aliases = real_aliases(aliases, borrowed, self.plays)
+        if record_id is None:
             found = {i for ref in (name, *aliases) for i in self._resolve(ref)}
             if len(found) > 1:
                 raise _Reject("ambiguous_name")
@@ -126,7 +131,8 @@ class _Applier:
         entity = old or Entity(make_id(kind, name, set(self.ents)), kind, _squash(name),
                                first_seen=self.session,
                                role=rec.get("role", "npc") if kind == "person" else "")
-        entity = replace(entity, aliases=entity.aliases + self._new_aliases(entity, name, aliases))
+        offered = real_aliases([raw_name], borrowed, self.plays)
+        entity = replace(entity, aliases=entity.aliases + self._new_aliases(entity, offered + aliases))
         for field in ("status", "summary"):
             if _squash(rec.get(field, "")):
                 entity = replace(entity, **{field: _squash(rec[field])})
@@ -134,20 +140,20 @@ class _Applier:
             entity = replace(entity, alignment=self._aligned(entity, rec["alignment"]))
         if kind == "person":
             for ref in (entity.name, *entity.aliases):
-                if _key(ref) in self.party:
-                    entity = replace(entity, role="pc", player=self.party[_key(ref)])
+                if name_key(ref) in self.party:
+                    entity = replace(entity, role="pc", player=self.party[name_key(ref)])
                     break
         if old is None:
             self.created.append(entity.id)
         self._put(entity)
 
     @staticmethod
-    def _new_aliases(entity, name, aliases):
-        seen = {_key(entity.name), *(_key(a) for a in entity.aliases)}
+    def _new_aliases(entity, names):
+        seen = {name_key(entity.name), *(name_key(a) for a in entity.aliases)}
         added = []
-        for alias in ([name] if name else []) + aliases:
-            if _key(alias) and _key(alias) not in seen:
-                seen.add(_key(alias))
+        for alias in names:
+            if name_key(alias) and name_key(alias) not in seen:
+                seen.add(name_key(alias))
                 added.append(_squash(alias))
         return tuple(added)
 
@@ -183,7 +189,7 @@ class _Applier:
         known_by, characters = self._known_by(rec.get("known_by", "dm"))
         fact_id = f"{self.session}-f{self.position}"
         entity = self.ents[target]
-        if any(f.id != fact_id and _key(f.text) == _key(text) for f in entity.facts):
+        if any(f.id != fact_id and name_key(f.text) == name_key(text) for f in entity.facts):
             raise _Reject("duplicate_fact")
         fact = Fact(fact_id, _squash(text), self.session, in_game, known_by, characters, contradicts)
         if any(f.id == fact_id for f in entity.facts):
@@ -200,7 +206,8 @@ class _Applier:
             raise _Reject("invalid_record")
         relation = _squash(relation)
         entity = self.ents[source]
-        if not any(link.to == target and _key(link.relation) == _key(relation) for link in entity.links):
+        key = name_key(relation)
+        if not any(link.to == target and name_key(link.relation) == key for link in entity.links):
             self._put(replace(entity, links=entity.links + (Link(target, relation, self.session),)))
 
     def _hook(self, rec):
@@ -212,7 +219,7 @@ class _Applier:
         else:
             if not _is_text(seed):
                 raise _Reject("invalid_record")
-            index = next((i for i, h in enumerate(self.hooks) if _key(h.seed) == _key(seed)), None)
+            index = next((i for i, h in enumerate(self.hooks) if name_key(h.seed) == name_key(seed)), None)
         trigger, refs = rec.get("trigger", ""), rec.get("about", [])
         if ("status" in rec and rec["status"] not in HOOK_STATUSES) or not isinstance(trigger, str) \
                 or not isinstance(refs, list):

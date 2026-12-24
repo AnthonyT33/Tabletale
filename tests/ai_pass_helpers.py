@@ -164,20 +164,45 @@ def reply(obj, n=1, finish="stop"):
     return completion(json.dumps(obj), n, finish)
 
 
-class FakeComplete:
-    """A recording stand-in for `LocalEngine.complete`; `replies` maps a part number to a Completion or an exception."""
+def is_recap_schema(schema):
+    return "recap" in schema.get("properties", {})
 
-    def __init__(self, replies=None):
+
+def recap_reply(text, finish="stop"):
+    return reply({"recap": text}, 7, finish)
+
+
+class FakeComplete:
+    """A recording stand-in for `LocalEngine.complete`; `replies` maps a part number to a Completion or an exception.
+
+    Recap requests go to `recaps`, apart from `calls`. `recap` is a Completion, an exception or a callable taking
+    `should_cancel`; by default the reply is unusable, so a pass keeps its joined summaries.
+    """
+
+    def __init__(self, replies=None, recap=None):
         self.replies = dict(replies or {})
         self.calls = []
+        self.recap = recap
+        self.recaps = []
 
     def __call__(self, system, user, schema, should_cancel=None):
+        if is_recap_schema(schema):
+            return self._answer_recap(system, user, schema, should_cancel)
         found = re.search(r"^# Transcript part (\d+) of (\d+)", user, re.M)
         assert found, "the user message has no transcript heading"
         index = int(found.group(1))
         self.calls.append(SimpleNamespace(index=index, count=int(found.group(2)), system=system, user=user,
                                           schema=schema))
         scripted = self.replies.get(index) or reply(chunk_obj(index), index)
+        if isinstance(scripted, BaseException):
+            raise scripted
+        return scripted
+
+    def _answer_recap(self, system, user, schema, should_cancel):
+        self.recaps.append(SimpleNamespace(system=system, user=user, schema=schema, after=self.indices))
+        scripted = self.recap or completion("no recap", 7)
+        if callable(scripted):
+            scripted = scripted(should_cancel)
         if isinstance(scripted, BaseException):
             raise scripted
         return scripted
@@ -203,8 +228,11 @@ def merged_obj(objs):
     return out
 
 
-def expected_paste(objs):
-    return ("BEGIN CAMPAIGN MEMORY 1\n" + json.dumps(merged_obj(objs), ensure_ascii=False, sort_keys=True)
+def expected_paste(objs, summary=None):
+    merged = merged_obj(objs)
+    if summary is not None:
+        merged["session_summary"] = summary
+    return ("BEGIN CAMPAIGN MEMORY 1\n" + json.dumps(merged, ensure_ascii=False, sort_keys=True)
             + "\nEND CAMPAIGN MEMORY\n")
 
 
@@ -229,17 +257,21 @@ class StreamTransport:
     def __init__(self, cut=()):
         self.cut = set(cut)
         self.opened = []
+        self.recaps = []
 
     def open(self, url, headers, body, timeout):
         payload = body if isinstance(body, dict) else json.loads(body)
-        found = re.search(r"^# Transcript part (\d+) of", payload["messages"][1]["content"], re.M)
-        index = int(found.group(1))
-        self.opened.append(index)
-        text = json.dumps(chunk_obj(index))
 
         def event(delta, finish=None):
             return "data: " + json.dumps({"choices": [{"delta": delta, "finish_reason": finish}]})
 
+        if is_recap_schema(payload["response_format"]["json_schema"]["schema"]):
+            self.recaps.append(payload["messages"][1]["content"])
+            return ClosableLines([event({"content": "no recap"}), event({}, "stop"), "data: [DONE]"])
+        found = re.search(r"^# Transcript part (\d+) of", payload["messages"][1]["content"], re.M)
+        index = int(found.group(1))
+        self.opened.append(index)
+        text = json.dumps(chunk_obj(index))
         if index in self.cut:
             return ClosableLines([event({"content": text[: len(text) // 2]})])
         return ClosableLines([event({"content": text}), event({}, "stop"), "data: [DONE]"])

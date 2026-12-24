@@ -118,7 +118,7 @@ def _build(argv, deps, emit):
             campaign_dir, session_dir, party=party_for_ai(party, game_master), game_master=game_master,
             complete=engine.complete, now=datetime.now(), should_cancel=cancelled.is_set,
             on_progress=lambda done, total, _status: emit({"type": "step_progress", "done": done, "total": total}),
-            before_ingest=save_copy)
+            before_recap=lambda: on_step("write_recap"), before_ingest=save_copy)
     return _closing_event(result)
 
 
@@ -129,7 +129,7 @@ def _error(kind, exc):
 def main(argv, deps):
     """Build one session's notes and return the exit code: 0 after a `done` line, else 1.
 
-    Lines: step (start_ai, write_notes, save_notes), step_progress (parts done, parts), then exactly one last
+    Lines: step (start_ai, write_notes, write_recap, save_notes), step_progress (parts done, parts), then exactly one last
     line: done (created, updated, facts, hooks, skipped, unusable: counts), cancelled or error (kind, trace).
     No message text is sent; the AI server's output goes to stderr.
     """
