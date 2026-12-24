@@ -94,6 +94,11 @@ MIN_SIZES = {
     "build_notes": (600, 420),
     "build_notes_short": (520, 180),
     "memory_review": (860, 560),
+    "backgrounds": (800, 560),
+    "facts": (860, 560),
+    "details": (720, 480),
+    "add_entry": (720, 480),
+    "entry": (720, 440),
 }
 
 PALETTE = {

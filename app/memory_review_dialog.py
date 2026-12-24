@@ -7,8 +7,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QHBoxLa
                                QPlainTextEdit, QTabWidget, QVBoxLayout, QWidget)
 
 from app.encyclopedia_panel import make_list
-from app.memory_review_widgets import (EntryColumn, NameRadio, OnceButton, button, column, label, no_widening,
-                                       waiting)
+from app.memory_review_widgets import (EntryColumn, NameRadio, OnceButton, breakable, button, check_radio, column,
+                                       label, no_widening, step_radio, waiting)
 from app.messages import MESSAGES
 from app.theme import MIN_SIZES, SPACING
 from app.theme_qt import apply_min_size, set_spacing
@@ -16,11 +16,6 @@ from app.theme_qt import apply_min_size, set_spacing
 TICK_MS = 100
 ARROW_KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Left, Qt.Key.Key_Right)
 ENTER_KEYS = (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-
-
-def _breakable(path_text):
-    # Qt breaks no line at a path separator: without these a long path is one word that widens the dialog.
-    return path_text.replace("\\", "\\\u200b").replace("/", "/\u200b")
 
 
 class MemoryReviewDialog(QDialog):
@@ -200,13 +195,13 @@ class MemoryReviewDialog(QDialog):
         self.setWindowTitle(state.title)
         asking = state.question is not None
         focused = self.focusWidget()
-        self.message.setText(_breakable(state.message))
+        self.message.setText(breakable(state.message))
         self.message.setVisible(bool(state.message))
         self.tabs.setVisible(not state.message and not asking)
         self.question.setVisible(asking)
         self.busy.setText(state.busy_note)
         self.busy.setVisible(bool(state.busy_note))
-        self.notice.setText(_breakable(state.notice))
+        self.notice.setText(breakable(state.notice))
         self.notice.setVisible(bool(state.notice))
         self.confirm.setVisible(asking)
         self.cancel.setVisible(asking)
@@ -280,9 +275,7 @@ class MemoryReviewDialog(QDialog):
     def _show_question(self, question):
         for index, (radio, name) in enumerate(zip(self.radios, question.names)):
             radio.set_label(name)
-            radio.setChecked(index == question.keep)
-            # Qt would Tab from outside the pair to its first radio, checked or not
-            radio.setFocusPolicy(Qt.FocusPolicy.StrongFocus if radio.isChecked() else Qt.FocusPolicy.ClickFocus)
+            check_radio(radio, index == question.keep)
         self.preview.setText(question.preview)
         self.warning.setText(question.warning)
         self.warning.setVisible(bool(question.warning))
@@ -360,9 +353,7 @@ class MemoryReviewDialog(QDialog):
         if event.type() == QEvent.Type.KeyPress:
             if watched in self.radios and event.key() in ARROW_KEYS:
                 # Qt moves between radios by position, so only some arrows work on two stacked rows
-                other = self.radios[1 - self.radios.index(watched)]
-                other.setFocus()
-                other.click()
+                step_radio(self.radios, watched, event.key())
                 return True
             if event.key() in (Qt.Key.Key_Down, *ENTER_KEYS):
                 for side in (self.first, self.second):

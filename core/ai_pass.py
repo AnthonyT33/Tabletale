@@ -21,6 +21,8 @@ PROMPT_VERSION = 2
 MEMORY_FACT_LIMIT = 2
 MEMORY_ENTITY_BUDGET = 3000
 MEMORY_HOOK_BUDGET = 1000
+MEMORY_BACKGROUND_BUDGET = 3000
+MEMORY_HAND_FACT_BUDGET = 2000
 NAMES_CAP = 60
 
 _PASS_MESSAGE = "This session's transcript couldn't be read for the local AI. Process the session again, then retry."
@@ -234,7 +236,8 @@ def run_chunk_pass(campaign_dir, session_dir, *, party, game_master, complete, n
             return _result("cancelled", chunks, records)
         memory = select_memory(store, render_lines(rows, chunk.first_line, chunk.last_line), None,
                                fact_limit=MEMORY_FACT_LIMIT, entity_budget=MEMORY_ENTITY_BUDGET,
-                               hook_budget=MEMORY_HOOK_BUDGET)
+                               hook_budget=MEMORY_HOOK_BUDGET, background_budget=MEMORY_BACKGROUND_BUDGET,
+                               hand_fact_budget=MEMORY_HAND_FACT_BUDGET)
         system, user = chunk_prompt(rows, chunk, len(chunks), party=party, game_master=game_master,
                                     memory_text=memory, names_so_far=_names_so_far(records, chunk.index, plays_pairs(store.entities.values(), party)),
                                     previous_summary=_previous_summary(records, chunk.index))

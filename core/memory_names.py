@@ -72,6 +72,36 @@ def clean_aliases(entities):
             for entity_id, e in entities.items()}
 
 
+def as_player_character(entity, party):
+    """A person who answers to a character in the settings, as that player's pc; any other entry unchanged."""
+    players = {}
+    for player, character in party.items():
+        if name_key(character):
+            players.setdefault(name_key(character), player)
+    if entity.kind == "person":
+        for ref in (entity.name, *entity.aliases):
+            if name_key(ref) in players:
+                return replace(entity, role="pc", player=players[name_key(ref)])
+    return entity
+
+
+def resolve(entities, ref, plays):
+    """The ids of the entries `ref` means: the one with that id, then any with it as a name or alias."""
+    found = [ref] if ref in entities else []
+    key = name_key(bare_name(ref, plays))
+    if key:
+        found += [i for i, e in entities.items()
+                  if i not in found and key in {name_key(n) for n in (e.name, *e.aliases)}]
+    return found
+
+
+def record_targets(entities, raw_name, aliases, plays):
+    """The ids of every entry meant by a memory record that gives no id."""
+    name = bare_name(raw_name, plays)
+    real = real_aliases(aliases, borrowed_keys(name_key(name), aliases, plays), plays)
+    return {i for ref in (name, *real) for i in resolve(entities, ref, plays)}
+
+
 def name_list(proposals, plays):
     """`(name, aliases)` per name from the model's `(name, aliases)` records, first seen first, all bare."""
     seen = {}

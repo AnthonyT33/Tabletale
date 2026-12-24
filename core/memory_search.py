@@ -27,7 +27,7 @@ class SearchIndex:
     def __init__(self, store):
         entities = sorted(store.entities.values(), key=lambda e: (display(e.name, e.id).casefold(), e.id))
         self._entities = [
-            (e.id, tokens(" ".join((e.name, *e.aliases, e.status, e.summary)))) for e in entities]
+            (e.id, tokens(" ".join((e.name, *e.aliases, e.status, e.summary, e.background)))) for e in entities]
         self._facts = [(e.id, f, tokens(f.text)) for e in entities
                        for f in sorted(e.facts, key=lambda f: f.session)]
         hooks = sorted(store.hooks, key=lambda h: (display(h.seed, h.id).casefold(), h.id))

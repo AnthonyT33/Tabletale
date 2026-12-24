@@ -1,5 +1,6 @@
 """The recording window: a thin PySide6 view over RecordingViewModel."""
 import time
+from functools import partial
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction
@@ -7,8 +8,13 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QI
                                QMenuBar, QMessageBox, QProgressBar, QPushButton, QTabWidget, QVBoxLayout,
                                QWidget)
 
+from app.add_entry_dialog import AddEntryDialog
+from app.backgrounds_dialog import BackgroundsDialog
+from app.details_dialog import DetailsDialog
 from app.diagnostics_widgets import DiagnosticsRow
 from app.encyclopedia_panel import EncyclopediaPanel
+from app.entry_dialog import EntryDialog
+from app.facts_dialog import FactsDialog
 from app.home_panel import HomePanel
 from app.home_vm import record_button
 from app.local_ai_dialog import LocalAiDialog
@@ -121,7 +127,7 @@ class RecordingWindow(QWidget):
         self.tabs.addTab(self._build_process_part(process_vm), MESSAGES["shell_process_tab"])
         if self.encyclopedia_vm is not None:
             self.encyclopedia = EncyclopediaPanel(self.encyclopedia_vm)
-            self.encyclopedia.review_requested.connect(self._open_review)
+            self._connect_memory_dialogs()
             self.tabs.addTab(self.encyclopedia, MESSAGES["shell_campaign_tab"])
         self.tabs.currentChanged.connect(self._tab_changed)
         layout.addWidget(self.tabs, 1)
@@ -225,17 +231,34 @@ class RecordingWindow(QWidget):
         if self.process_panel is not None:
             self.process_panel.auto_box.setVisible(on_process)
 
-    def _open_review(self):
-        """Run the review dialog, then show the Campaign tab what it changed."""
+    def _connect_memory_dialogs(self):
+        panel, vm = self.encyclopedia, self.encyclopedia_vm
+        for requested, open_vm, dialog_class, came_from in (
+                (panel.review_requested, vm.open_review, MemoryReviewDialog, panel.review),
+                (panel.add_entry_requested, vm.open_add_entry, AddEntryDialog, panel.add_entry),
+                (panel.backgrounds_requested, vm.open_backgrounds, BackgroundsDialog, panel.backgrounds),
+                (panel.facts_requested, vm.open_facts, FactsDialog, panel.edit_facts),
+                (panel.details_requested, vm.open_details, DetailsDialog, panel.edit_details),
+                (panel.rename_requested, vm.open_rename, EntryDialog, panel.rename_entry)):
+            requested.connect(partial(self._run_memory_dialog, open_vm, dialog_class, came_from))
+
+    def _run_memory_dialog(self, open_vm, dialog_class, came_from):
+        """Run a dialog over the campaign memory, then show the Campaign tab what it changed."""
         with waiting():
-            vm = self.encyclopedia_vm.open_review()
-            dialog = None if vm is None else MemoryReviewDialog(vm, self)
+            vm = open_vm()
+            dialog = None if vm is None else dialog_class(vm, self)
         if dialog is None:
             return
         dialog.exec()
         dialog.deleteLater()
         self._tab_changed(self.tabs.currentIndex())
-        self.encyclopedia.review.setFocus()
+        added = getattr(vm, "added_id", None)
+        if added is not None:
+            self.encyclopedia_vm.show_entry(added)
+            self.encyclopedia.refresh()
+        # a delete hides the button that opened the dialog, and the list too when nothing is left
+        panel = self.encyclopedia
+        next((w for w in (came_from, panel.entries, panel.add_entry) if w.isVisible()), came_from).setFocus()
 
     def _record_clicked(self):
         self.tabs.setCurrentWidget(self._process_part)

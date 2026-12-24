@@ -5,7 +5,11 @@ from pathlib import Path
 
 from core.fileio import atomic_write_text
 from core.handoff_files import unix_newlines
-from core.memory_names import bare_name, borrowed_keys, plays_pairs, real_aliases
+from core.memory_audit import is_gm_title
+from core.memory_deleted import Blocked
+from core.memory_names import (as_player_character, bare_name, borrowed_keys, plays_pairs, real_aliases,
+                               record_targets, resolve)
+from core.memory_order import later_sessions, said_by
 from core.memory_paste import parse_block, split_paste
 from core.memory_store import (ALIGNED_KINDS, ALIGNMENTS, HOOK_STATUSES, KINDS, MEMORY_DIR, ROLES,
                                AlignmentChange, CampaignMemoryError, Entity, Fact, Hook, Link,
@@ -43,15 +47,17 @@ def _is_text(value):
 
 
 class _Applier:
-    def __init__(self, store, session, party):
+    def __init__(self, campaign_dir, store, session, party):
         self.session = session
         self.ents = dict(store.entities)
         self.hooks = list(store.hooks)
-        self.party = {}
-        for player, character in party.items():
-            if name_key(character):
-                self.party.setdefault(name_key(character), player)
-        self.plays = plays_pairs(self.ents.values(), party)
+        self.party = party
+        self.plays = plays_pairs((*self.ents.values(), *store.deleted.values()), party)
+        self.deleted = store.deleted
+        characters = [c for c in party.values() if not is_gm_title(c)]
+        self.blocked = Blocked(store.deleted, self.ents, self.plays, characters)
+        self.later = later_sessions(campaign_dir, session, store.saved_sessions)
+        self.said = said_by(campaign_dir, self.later, store.entities, self.plays)
         self.touched = {}
         self.created, self.facts, self.hook_ids, self.rejected = [], [], [], []
         self.position = 0
@@ -69,18 +75,10 @@ class _Applier:
                     self.rejected.append((section, e.reason,
                                           json.dumps(record, ensure_ascii=False, sort_keys=True)))
 
-    def _resolve(self, ref):
-        if not isinstance(ref, str):
-            return []
-        found = [ref] if ref in self.ents else []
-        key = name_key(bare_name(ref, self.plays))
-        if key:
-            found += [i for i, e in self.ents.items()
-                      if i not in found and key in {name_key(n) for n in (e.name, *e.aliases)}]
-        return found
-
     def _one(self, ref):
-        found = self._resolve(ref)
+        if ref in self.blocked:
+            raise _Reject("removed_by_hand")
+        found = resolve(self.ents, ref, self.plays) if isinstance(ref, str) else []
         if len(found) > 1:
             raise _Reject("ambiguous_name")
         if not found:
@@ -104,6 +102,8 @@ class _Applier:
                 raise _Reject("invalid_record")
         if any(key in rec and not isinstance(rec[key], str) for key in ("status", "summary")):
             raise _Reject("invalid_record")
+        if record_id in self.blocked or name in self.blocked:
+            raise _Reject("removed_by_hand")
         if record_id is not None:
             if record_id not in self.ents:
                 raise _Reject("unknown_id")
@@ -111,16 +111,19 @@ class _Applier:
         raw_name = name or ""
         name = bare_name(raw_name, self.plays)
         if record_id is None:
-            borrowed = borrowed_keys(name_key(name), aliases, self.plays)
-        else:
-            borrowed = borrowed_keys(name_key(self.ents[target].name), [raw_name, *aliases], self.plays)
-        aliases = real_aliases(aliases, borrowed, self.plays)
-        if record_id is None:
-            found = {i for ref in (name, *aliases) for i in self._resolve(ref)}
+            found = record_targets(self.ents, raw_name, aliases, self.plays)
             if len(found) > 1:
                 raise _Reject("ambiguous_name")
             target = next(iter(found), None)
+            borrowed = borrowed_keys(name_key(name), aliases, self.plays)
+        else:
+            borrowed = borrowed_keys(name_key(self.ents[target].name), [raw_name, *aliases], self.plays)
+        aliases = [a for a in real_aliases(aliases, borrowed, self.plays) if a not in self.blocked]
         old = self.ents.get(target)
+        if old and old.kind_by_hand:
+            rec["kind"] = old.kind
+            if old.kind not in ALIGNED_KINDS:
+                rec.pop("alignment", None)
         kind = rec.get("kind", old.kind if old else None)
         if old and kind != old.kind:
             raise _Reject("kind_mismatch")
@@ -128,24 +131,20 @@ class _Applier:
             raise _Reject("missing_kind")
         if "alignment" in rec and kind not in ALIGNED_KINDS:
             raise _Reject("invalid_record")
-        entity = old or Entity(make_id(kind, name, set(self.ents)), kind, _squash(name),
+        entity = old or Entity(make_id(kind, name, {*self.ents, *self.deleted}), kind, _squash(name),
                                first_seen=self.session,
                                role=rec.get("role", "npc") if kind == "person" else "")
         offered = real_aliases([raw_name], borrowed, self.plays)
         entity = replace(entity, aliases=entity.aliases + self._new_aliases(entity, offered + aliases))
         for field in ("status", "summary"):
-            if _squash(rec.get(field, "")):
-                entity = replace(entity, **{field: _squash(rec[field])})
+            text = _squash(rec.get(field, ""))
+            if text and field not in entity.by_hand and (entity.id, field) not in self.said:
+                entity = replace(entity, **{field: text})
         if "alignment" in rec:
             entity = replace(entity, alignment=self._aligned(entity, rec["alignment"]))
-        if kind == "person":
-            for ref in (entity.name, *entity.aliases):
-                if name_key(ref) in self.party:
-                    entity = replace(entity, role="pc", player=self.party[name_key(ref)])
-                    break
         if old is None:
             self.created.append(entity.id)
-        self._put(entity)
+        self._put(as_player_character(entity, self.party))
 
     @staticmethod
     def _new_aliases(entity, names):
@@ -162,8 +161,14 @@ class _Applier:
             return entity.alignment
         change = AlignmentChange(value, self.session)
         if any(a.session == self.session for a in entity.alignment):
-            return tuple(change if a.session == self.session else a for a in entity.alignment)
-        return entity.alignment + (change,)
+            history = tuple(change if a.session == self.session else a for a in entity.alignment)
+        else:
+            history = entity.alignment + (change,)
+        # A later session that spoke about it keeps the current value; history that leaves it alone still joins.
+        if (entity.id, "alignment") in self.said \
+                and current_alignment(replace(entity, alignment=history)) != current_alignment(entity):
+            return entity.alignment
+        return history
 
     def _known_by(self, value):
         if isinstance(value, str) and value in ("dm", "party"):
@@ -172,6 +177,8 @@ class _Applier:
             raise _Reject("invalid_record")
         characters = []
         for ref in value:
+            if ref in self.blocked:
+                continue
             try:
                 found = self._one(ref)
             except _Reject as e:
@@ -179,6 +186,8 @@ class _Applier:
             if self.ents[found].kind != "person":
                 raise _Reject("unknown_character")
             characters.append(found)
+        if not characters:
+            return "dm", ()
         return "characters", tuple(dict.fromkeys(characters))
 
     def _fact(self, rec):
@@ -191,6 +200,10 @@ class _Applier:
         entity = self.ents[target]
         if any(f.id != fact_id and name_key(f.text) == name_key(text) for f in entity.facts):
             raise _Reject("duplicate_fact")
+        if name_key(text) in {name_key(t) for t in entity.removed_facts}:
+            raise _Reject("removed_by_hand")
+        if any(f.id == fact_id and f.by_hand for f in entity.facts):
+            raise _Reject("kept_by_hand")
         fact = Fact(fact_id, _squash(text), self.session, in_game, known_by, characters, contradicts)
         if any(f.id == fact_id for f in entity.facts):
             facts = tuple(fact if f.id == fact_id else f for f in entity.facts)
@@ -224,15 +237,18 @@ class _Applier:
         if ("status" in rec and rec["status"] not in HOOK_STATUSES) or not isinstance(trigger, str) \
                 or not isinstance(refs, list):
             raise _Reject("invalid_record")
-        about = tuple(dict.fromkeys(self._one(ref) for ref in refs))
+        about = tuple(dict.fromkeys(self._one(ref) for ref in refs if ref not in self.blocked))
         if index is None:
             hook = Hook(make_id("hook", seed, {h.id for h in self.hooks}), _squash(seed), trigger,
                         rec.get("status", "open"), about, self.session, self.session)
             self.hooks.append(hook)
         else:
             old = self.hooks[index]
-            hook = replace(old, trigger=trigger or old.trigger, status=rec.get("status", old.status),
-                           about=tuple(dict.fromkeys(old.about + about)), updated=self.session)
+            later = (old.updated or old.session) in self.later
+            hook = replace(old, trigger=old.trigger if later and old.trigger.strip() else trigger or old.trigger,
+                           status=old.status if later else rec.get("status", old.status),
+                           about=tuple(dict.fromkeys(old.about + about)),
+                           updated=old.updated if later else self.session)
             self.hooks[index] = hook
         if hook.id not in self.hook_ids:
             self.hook_ids.append(hook.id)
@@ -265,7 +281,7 @@ def ingest_paste(campaign_dir, session_dir, raw, party, now):
     if block_text is None:
         raise CampaignMemoryError("memory_block_missing")
     block = parse_block(block_text)
-    work = _Applier(store, session, party)
+    work = _Applier(campaign_dir, store, session, party)
     work.apply(block)
     created = tuple(work.created)
     updated = tuple(i for i in work.touched

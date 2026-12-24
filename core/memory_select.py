@@ -1,12 +1,18 @@
 """Which part of a campaign's memory the AI hand-off carries: the entries a session mentions and the open hooks."""
 import unicodedata
 
+from core.fair_share import share_in_turns, share_limit
 from core.memory_store import CampaignMemoryError, current_alignment, load_store
 
 MEMORY_UNREADABLE = "(The campaign memory files couldn't be read, so they are left out this time.)"
 ENTITY_HEADING = "### Mentioned in this session"
 HOOK_HEADING = "### Quests afoot"
+BACKGROUND_HEADING = "### Player character backgrounds"
+BACKGROUND_INTRO = ("(Written by the group about the time before or outside the recordings. Use it to understand "
+                    "the session. It is already known: don't report it as new, and keep it out of anything meant "
+                    "for the players unless this session revealed it.)")
 VALUE_LIMIT = 300
+HAND_FACT_LIMIT = 5
 
 
 def tokens(text):
@@ -73,7 +79,8 @@ def fact_parts(store, fact):
         known = f"known to {', '.join(names)}" if names else "known to some characters"
     else:
         known = "DM only"
-    return [p for p in (_value(fact.session), known, "" if fact.in_game else "out of game") if p]
+    return [p for p in (_value(fact.session), known, "" if fact.in_game else "out of game",
+                        "written by hand" if fact.by_hand else "") if p]
 
 
 def _fact_line(store, fact):
@@ -84,7 +91,36 @@ def _fact_line(store, fact):
     return f"  - Fact ({', '.join(parts)}): {text}"
 
 
-def _entity_block(store, entity, fact_limit):
+def _noted_facts(entity, fact_limit):
+    if fact_limit <= 0:
+        return []
+    return sorted((f for f in entity.facts if not f.by_hand), key=lambda f: f.session)[-fact_limit:]
+
+
+def _hand_lines(store, entity, fact_limit):
+    """The lines of the latest hand-written facts, newest first; they have no session to sort by."""
+    if fact_limit <= 0:
+        return []
+    latest = [f for f in entity.facts if f.by_hand][-HAND_FACT_LIMIT:]
+    return [line for line in (_fact_line(store, f) for f in reversed(latest)) if line]
+
+
+def _background_part(store, budget):
+    """Every person's background, mentioned or not; over `budget` characters only the longest are cut."""
+    people = [(e, " ".join(e.background.split())) for _, e in sorted(store.entities.items())]
+    people = [(e, text) for e, text in people if e.kind == "person" and text]
+    if not people:
+        return None
+    limit = share_limit([len(text) for _, text in people], budget)
+    lines = [BACKGROUND_HEADING, "", BACKGROUND_INTRO]
+    for entity, text in people:
+        if limit is not None and len(text) > limit:
+            text = text[:max(limit - 1, 0)] + "…"
+        lines.append(f"- **{_value(entity.name)}** ({descriptor(entity)}): {text}")
+    return "\n".join(lines)
+
+
+def _entity_block(store, entity, fact_limit, hand_lines=()):
     lines = [f"- **{_value(entity.name)}** ({descriptor(entity)})"]
     aliases = _value(", ".join(a for a in (" ".join(a.split()) for a in entity.aliases) if a))
     if aliases:
@@ -98,9 +134,8 @@ def _entity_block(store, entity, fact_limit):
     summary = _value(entity.summary)
     if summary:
         lines.append(f"  - Summary: {summary}")
-    facts = sorted(entity.facts, key=lambda f: f.session)[-fact_limit:] if fact_limit > 0 else []
-    lines += [line for line in (_fact_line(store, f) for f in facts) if line]
-    return "\n".join(lines)
+    noted = (_fact_line(store, f) for f in _noted_facts(entity, fact_limit))
+    return "\n".join([*lines, *hand_lines, *(line for line in noted if line)])
 
 
 def _hook_block(store, hook):
@@ -114,19 +149,32 @@ def _hook_block(store, hook):
     return "\n".join(lines)
 
 
-def _part(heading, blocks, budget):
-    if not blocks:
-        return None
-    kept, spent = [], 0
-    for block in blocks:
+def _fitting(blocks, budget):
+    """The blocks up to the first that goes over `budget`; it and every later one are left out."""
+    spent = 0
+    for position, block in enumerate(blocks):
         spent += len(block) + 1
         if spent > budget:
-            break
-        kept.append(block)
+            return blocks[:position]
+    return blocks
+
+
+def _part(heading, kept, total):
+    if not total:
+        return None
     lines = [heading, "", *kept]
-    if len(kept) < len(blocks):
-        lines.append(f"- (Left out to keep this short: {len(blocks) - len(kept)} more.)")
+    if len(kept) < total:
+        lines.append(f"- (Left out to keep this short: {total - len(kept)} more.)")
     return "\n".join(lines)
+
+
+def _entity_part(store, entities, fact_limit, budget, hand_fact_budget):
+    """Which entries are shown is settled before any hand-written fact is added, so those never push one out."""
+    shown = entities[:len(_fitting([_entity_block(store, e, fact_limit) for e in entities], budget))]
+    hand = [_hand_lines(store, e, fact_limit) for e in shown]
+    taken = share_in_turns([[len(line) + 1 for line in lines] for lines in hand], hand_fact_budget)
+    blocks = [_entity_block(store, e, fact_limit, lines[:n][::-1]) for e, lines, n in zip(shown, hand, taken)]
+    return _part(ENTITY_HEADING, blocks, len(entities))
 
 
 def open_hooks(store):
@@ -137,15 +185,17 @@ def open_hooks(store):
 
 
 def select_memory(store, transcript_text, session_notes_text, *, fact_limit=5, entity_budget=12000,
-                  hook_budget=4000):
-    """The memory part of the hand-off: mentioned entities, then open hooks, within the budgets; `""` if none."""
+                  hook_budget=4000, background_budget=12000, hand_fact_budget=12000):
+    """The memory part of the hand-off: backgrounds, mentioned entities, then open hooks; `""` if none."""
     mentions = find_mentions(store, transcript_text, session_notes_text)
     ranked = sorted(mentions, key=lambda eid: (-mentions[eid], eid))
-    entity_blocks = [_entity_block(store, store.entities[eid], fact_limit) for eid in ranked]
     by_recency = open_hooks(store)
     by_recency.sort(key=lambda h: 0 if mentions.keys() & set(h.about) else 1)
     hook_blocks = [_hook_block(store, h) for h in by_recency]
-    parts = [_part(ENTITY_HEADING, entity_blocks, entity_budget), _part(HOOK_HEADING, hook_blocks, hook_budget)]
+    parts = [_background_part(store, background_budget),
+             _entity_part(store, [store.entities[eid] for eid in ranked], fact_limit, entity_budget,
+                          hand_fact_budget),
+             _part(HOOK_HEADING, _fitting(hook_blocks, hook_budget), len(hook_blocks))]
     return "\n\n".join(p for p in parts if p)
 
 

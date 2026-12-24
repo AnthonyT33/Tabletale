@@ -15,7 +15,8 @@ BLOCKED = ["soundfile", "scipy", "torch", "torchaudio", "faster_whisper", "ctran
 ROLE_NAMES = {"title", "heading", "caption", "timer", "notice", "empty", "primary", "card", "meter", "record", "chip"}
 MIN_SIZE_KEYS = {"main", "wizard", "naming", "viewer", "handoff", "import", "reclaim", "resplit", "share",
                  "voice_sample", "update", "update_short", "local_ai",
-                 "build_notes", "build_notes_short", "memory_review"}
+                 "build_notes", "build_notes_short", "memory_review", "backgrounds", "facts", "details",
+                 "add_entry", "entry"}
 PALETTE_ROLES = {"Window", "WindowText", "Base", "AlternateBase", "Text", "Button", "ButtonText", "Highlight",
                  "HighlightedText", "PlaceholderText", "ToolTipBase", "ToolTipText", "Link"}
 FOCUS_SELECTORS = ["QPushButton:focus", "QLineEdit:focus", "QPlainTextEdit:focus", "QComboBox:focus",
@@ -275,6 +276,7 @@ def test_minimum_sizes_stay_within_the_ceiling_and_grow_with_the_layout(theme):
     assert theme.MIN_SIZES["build_notes"] == (600, 420)
     assert theme.MIN_SIZES["build_notes_short"] == (520, 180)
     assert theme.MIN_SIZES["memory_review"] == (860, 560)
+    assert theme.MIN_SIZES["details"] == (720, 480)
     for key, size in theme.MIN_SIZES.items():
         width, height = size
         assert all(isinstance(n, int) and n > 0 for n in size) and len(size) == 2, key

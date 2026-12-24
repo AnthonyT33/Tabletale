@@ -1,4 +1,4 @@
-"""The review dialog's own widgets and the small builders it is made with."""
+"""The widgets and small builders shared by the dialogs that work on the campaign memory."""
 from contextlib import contextmanager
 
 from PySide6.QtCore import Qt
@@ -34,6 +34,11 @@ def no_widening(widget):
     policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)
     widget.setSizePolicy(policy)
     return widget
+
+
+def breakable(path_text):
+    # Qt breaks no line at a path separator: without these a long path is one word that widens the dialog.
+    return path_text.replace("\\", "\\\u200b").replace("/", "/\u200b")
 
 
 def button(key, on_click=None, role=None):
@@ -86,6 +91,21 @@ class NameRadio(QRadioButton):
         room = self.style().subElementRect(QStyle.SubElement.SE_RadioButtonContents, option, self).width()
         shown = self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideMiddle, room)
         self.setText(shown.replace("&", "&&"))  # Qt would eat a single one as a shortcut mark
+
+
+def check_radio(radio, on):
+    radio.setChecked(on)
+    # Qt would Tab from outside the group to its first radio, checked or not
+    radio.setFocusPolicy(Qt.FocusPolicy.StrongFocus if on else Qt.FocusPolicy.ClickFocus)
+
+
+def step_radio(radios, watched, key):
+    """Move to and pick the radio before or after `watched`, wrapping round; hidden ones are passed over."""
+    shown = [radio for radio in radios if not radio.isHidden()]
+    step = -1 if key in (Qt.Key.Key_Up, Qt.Key.Key_Left) else 1
+    other = shown[(shown.index(watched) + step) % len(shown)]
+    other.setFocus()
+    other.click()
 
 
 class EntryColumn:

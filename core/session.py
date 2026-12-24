@@ -119,6 +119,12 @@ def _epoch_and_ended(session_dir):
     return epoch, data.get("ended") is True
 
 
+def start_epoch(session_dir):
+    """The session's `session_start_epoch`, or None when its manifest doesn't give one."""
+    info = _epoch_and_ended(session_dir)
+    return None if info is None else info[0]
+
+
 def find_unended_session(campaign_dir):
     """The campaign's latest session folder if it did not end cleanly, else None."""
     sessions = Path(campaign_dir) / SESSIONS_DIR

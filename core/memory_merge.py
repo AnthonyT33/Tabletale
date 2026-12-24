@@ -3,8 +3,8 @@ from dataclasses import replace
 
 from core.memory_backup import back_up_memory
 from core.memory_paths import MemoryPathError, check_memory_file, remove_memory_file, write_memory_file
-from core.memory_store import (MemoryStore, entity_toml, hooks_toml, load_log, load_store, log_toml,
-                               name_key)
+from core.memory_store import (HAND_FIELDS, MemoryStore, entity_toml, hooks_toml, load_log, load_store,
+                               log_toml, name_key, unheld)
 
 
 class MergeError(Exception):
@@ -84,22 +84,41 @@ def _summary(keep, drop):
     return f"{keep.summary} {drop.summary}" if keep.summary.strip() else drop.summary
 
 
+def _status(keep, drop):
+    """`(text, by_hand)`: a status written by hand wins over the AI's; otherwise the kept one unless blank."""
+    by_drop = "status" in drop.by_hand and "status" not in keep.by_hand
+    source = drop if by_drop or not keep.status.strip() else keep
+    return source.status, "status" in source.by_hand
+
+
+def _background(keep, drop):
+    if name_key(drop.background) in name_key(keep.background):
+        return keep.background
+    return f"{keep.background}\n\n{drop.background}" if keep.background.strip() else drop.background
+
+
 def _joined(keep, drop):
     """The one entry left after `drop` is merged into `keep`."""
     by_role = sorted((keep, drop), key=lambda e: e.role != "pc")
     alignment = {a.session: a for a in (*drop.alignment, *keep.alignment)}
+    facts = _joined_facts(keep, drop)
+    status, status_by_hand = _status(keep, drop)
+    marked = {"status": status_by_hand, "summary": "summary" in keep.by_hand + drop.by_hand}
     return replace(
         keep,
         aliases=_aliases(keep, drop),
         role="pc" if "pc" in (keep.role, drop.role) else keep.role,
         player=next((e.player for e in by_role if e.player.strip()), keep.player),
         voice=keep.voice if keep.voice.strip() else drop.voice,
-        status=keep.status if keep.status.strip() else drop.status,
+        status=status,
         summary=_summary(keep, drop),
         first_seen=min((s for s in (keep.first_seen, drop.first_seen) if s.strip()), default=keep.first_seen),
         alignment=tuple(alignment[session] for session in sorted(alignment)),
-        facts=_joined_facts(keep, drop),
-        links=_joined_links(keep, drop))
+        facts=facts,
+        links=_joined_links(keep, drop),
+        background=_background(keep, drop),
+        removed_facts=unheld((*keep.removed_facts, *drop.removed_facts), facts),
+        by_hand=tuple(f for f in HAND_FIELDS if marked[f]))
 
 
 def _merged_log(log, keep_id, drop_id):

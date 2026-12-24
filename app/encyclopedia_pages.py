@@ -88,6 +88,14 @@ def _text_line(key, name, value, target=None):
     return [Line(_say(key, **{name: folded}), target)] if folded else []
 
 
+def _detail_lines(entity, field):
+    """The Status or Summary line, saying so when the owner wrote it."""
+    lines = _text_line(f"encyclopedia_{field}", field, getattr(entity, field))
+    if field in entity.by_hand:
+        lines = [Line(_say("memory_edit_by_hand", text=line.text)) for line in lines]
+    return lines
+
+
 def _session_target(session, log):
     return PageRef("session", session) if any(e.session == session for e in log) else None
 
@@ -116,14 +124,23 @@ def _alignment_lines(entity, log):
     return lines + section(MESSAGES["encyclopedia_alignment_history"], changes)
 
 
+def _background_lines(entity):
+    paragraphs = [Line(folded) for folded in map(_fold, entity.background.splitlines()) if folded]
+    return section(MESSAGES["memory_edit_page_background"], paragraphs)
+
+
+def fact_text(store, fact):
+    """A fact as its page lists it: the words, then who knows it and the rest."""
+    return _say("encyclopedia_fact", text=_fold(fact.text), parts=", ".join(fact_parts(store, fact)))
+
+
 def _fact_lines(store, entity, log):
     lines = []
     for fact in sorted(entity.facts, key=lambda f: f.session):
         text = _fold(fact.text)
         if not text:
             continue
-        parts = ", ".join(fact_parts(store, fact))
-        lines.append(Line(_say("encyclopedia_fact", text=text, parts=parts), _session_target(fact.session, log)))
+        lines.append(Line(fact_text(store, fact), _session_target(fact.session, log)))
         lines += _text_line("encyclopedia_contradicts", "text", fact.contradicts)
     return section(MESSAGES["encyclopedia_facts"], lines)
 
@@ -152,8 +169,9 @@ def _entity_page(store, log, entity):
     lines = [Line(_say("encyclopedia_kind", descriptor=descriptor(entity)))]
     aliases = ", ".join(a for a in (_fold(a) for a in entity.aliases) if a)
     lines += _text_line("encyclopedia_aliases", "aliases", aliases)
-    lines += _text_line("encyclopedia_status", "status", entity.status)
-    lines += _text_line("encyclopedia_summary", "summary", entity.summary)
+    lines += _detail_lines(entity, "status")
+    lines += _detail_lines(entity, "summary")
+    lines += _background_lines(entity)
     lines += _text_line("encyclopedia_first_seen", "session", entity.first_seen,
                         _session_target(entity.first_seen, log))
     lines += _alignment_lines(entity, log)

@@ -2,10 +2,11 @@
 import re
 import tomllib
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.campaign import toml_string
+from core.memory_deleted import split_deleted
 from core.memory_names import clean_aliases, name_key as name_key
 
 MEMORY_DIR = "memory"
@@ -15,6 +16,8 @@ ROLES = ("npc", "pc")
 ALIGNMENTS = ("ally", "neutral", "enemy")
 KNOWN_BY = ("dm", "party", "characters")
 HOOK_STATUSES = ("open", "paid_off", "dropped")
+HAND_FIELDS = ("status", "summary")
+_HAND_MARKS = ((), ("status",), ("summary",), HAND_FIELDS)
 ID_PATTERN = re.compile(r"(person|place|faction|item|thread|hook)(-[a-z0-9]+)+")
 
 _MESSAGES = {
@@ -52,6 +55,7 @@ class Fact:
     known_by: str = "dm"
     characters: tuple = ()
     contradicts: str = ""
+    by_hand: bool = False
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,11 @@ class Entity:
     alignment: tuple = ()
     facts: tuple = ()
     links: tuple = ()
+    background: str = ""
+    removed_facts: tuple = ()
+    by_hand: tuple = ()
+    kind_by_hand: bool = False
+    deleted: bool = False
 
 
 @dataclass(frozen=True)
@@ -94,6 +103,7 @@ class MemoryStore:
     entities: dict
     hooks: tuple
     saved_sessions: frozenset
+    deleted: dict = field(default_factory=dict)  # entries in no other list, by id
 
 
 @dataclass(frozen=True)
@@ -127,6 +137,17 @@ def current_alignment(entity, session=None):
     return max(in_force, key=lambda a: a.session).value if in_force else None
 
 
+def unheld(texts, facts):
+    """`texts` without repeats and without any that one of `facts` says."""
+    seen = {name_key(f.text) for f in facts}
+    out = []
+    for text in texts:
+        if name_key(text) not in seen:
+            seen.add(name_key(text))
+            out.append(text)
+    return tuple(out)
+
+
 def _list(items):
     return "[" + ", ".join(toml_string(i) for i in items) + "]"
 
@@ -144,13 +165,26 @@ def entity_toml(entity):
         lines += [("role", s(entity.role)), ("player", s(entity.player)), ("voice", s(entity.voice))]
     lines += [("first_seen", s(entity.first_seen)), ("status", s(entity.status)),
               ("summary", s(entity.summary))]
+    if entity.by_hand:
+        lines.append(("by_hand", _list(entity.by_hand)))
+    if entity.kind_by_hand:
+        lines.append(("kind_by_hand", "true"))
+    if entity.background.strip():
+        lines.append(("background", s(entity.background)))
+    if entity.removed_facts:
+        lines.append(("removed_facts", _list(entity.removed_facts)))
+    if entity.deleted:
+        lines.append(("deleted", "true"))
     out = "".join(f"{key} = {value}\n" for key, value in lines)
     for a in entity.alignment:
         out += _table("alignment", [("value", s(a.value)), ("session", s(a.session))])
     for f in entity.facts:
-        out += _table("fact", [("id", s(f.id)), ("text", s(f.text)), ("session", s(f.session)),
-                               ("in_game", "true" if f.in_game else "false"), ("known_by", s(f.known_by)),
-                               ("characters", _list(f.characters)), ("contradicts", s(f.contradicts))])
+        pairs = [("id", s(f.id)), ("text", s(f.text)), ("session", s(f.session)),
+                 ("in_game", "true" if f.in_game else "false"), ("known_by", s(f.known_by)),
+                 ("characters", _list(f.characters)), ("contradicts", s(f.contradicts))]
+        if f.by_hand:
+            pairs.append(("by_hand", "true"))
+        out += _table("fact", pairs)
     for link in entity.links:
         out += _table("link", [("to", s(link.to)), ("relation", s(link.relation)),
                                ("session", s(link.session))])
@@ -210,11 +244,16 @@ def _one_of(value, allowed, key):
     return value
 
 
+def _flag(table, key, default):
+    value = table.get(key, default)
+    if not isinstance(value, bool):
+        raise ValueError(f"{key} must be true or false")
+    return value
+
+
 def _fact(table):
-    _check_keys(table, ("id", "text", "session", "in_game", "known_by", "characters", "contradicts"))
-    in_game = table.get("in_game", True)
-    if not isinstance(in_game, bool):
-        raise ValueError("in_game must be true or false")
+    _check_keys(table, ("id", "text", "session", "in_game", "known_by", "characters", "contradicts", "by_hand"))
+    in_game = _flag(table, "in_game", True)
     known_by = _one_of(_text(table, "known_by", "dm"), KNOWN_BY, "known_by")
     characters = _texts(table, "characters")
     if (known_by == "characters") != bool(characters):
@@ -223,7 +262,7 @@ def _fact(table):
     if not fact_id or not text:
         raise ValueError("a fact needs an id and text")
     return Fact(fact_id, text, _text(table, "session"), in_game, known_by, characters,
-                _text(table, "contradicts"))
+                _text(table, "contradicts"), _flag(table, "by_hand", False))
 
 
 def _link(table):
@@ -236,14 +275,19 @@ def _link(table):
 
 def _entity(data, stem):
     _check_keys(data, ("id", "kind", "name", "aliases", "role", "player", "voice", "first_seen",
-                       "status", "summary", "alignment", "fact", "link"))
+                       "status", "summary", "by_hand", "kind_by_hand", "background", "removed_facts", "deleted",
+                       "alignment", "fact", "link"))
     entity_id, kind, name = _text(data, "id"), _text(data, "kind"), _text(data, "name")
     _one_of(kind, KINDS, "kind")
-    if entity_id != stem or not ID_PATTERN.fullmatch(entity_id) or entity_id.split("-", 1)[0] != kind or not name:
+    kind_by_hand = _flag(data, "kind_by_hand", False)
+    # the id keeps the kind the entry was created with; only a change by hand may part the two
+    id_kinds = KINDS if kind_by_hand else (kind,)
+    if entity_id != stem or not ID_PATTERN.fullmatch(entity_id) or entity_id.split("-", 1)[0] not in id_kinds \
+            or not name:
         raise ValueError("bad id or name")
     person = kind == "person"
-    if not person and {"role", "player", "voice"} & set(data):
-        raise ValueError("only a person has a role, player or voice")
+    if not person and {"role", "player", "voice", "background"} & set(data):
+        raise ValueError("only a person has a role, player, voice or background")
     alignment = _tables(data, "alignment")
     if alignment and kind not in ALIGNED_KINDS:
         raise ValueError("this kind has no alignment")
@@ -252,6 +296,9 @@ def _entity(data, stem):
     facts = tuple(_fact(t) for t in _tables(data, "fact"))
     if len({f.id for f in facts}) != len(facts):
         raise ValueError("two facts share an id")
+    by_hand = _texts(data, "by_hand")
+    if by_hand not in _HAND_MARKS:
+        raise ValueError("bad by_hand")
     return Entity(
         id=entity_id, kind=kind, name=name, aliases=_texts(data, "aliases"),
         role=_one_of(_text(data, "role", "npc"), ROLES, "role") if person else "",
@@ -259,7 +306,9 @@ def _entity(data, stem):
         first_seen=_text(data, "first_seen"), status=_text(data, "status"), summary=_text(data, "summary"),
         alignment=tuple(AlignmentChange(_one_of(_text(a, "value"), ALIGNMENTS, "alignment"),
                                         _text(a, "session")) for a in alignment),
-        facts=facts, links=tuple(_link(t) for t in _tables(data, "link")))
+        facts=facts, links=tuple(_link(t) for t in _tables(data, "link")),
+        background=_text(data, "background"), removed_facts=_texts(data, "removed_facts"), by_hand=by_hand,
+        kind_by_hand=kind_by_hand, deleted=_flag(data, "deleted", False))
 
 
 def _hooks(data):
@@ -306,10 +355,17 @@ def _toml_files(folder):
         raise CampaignMemoryError("memory_file_unusable", folder) from e
 
 
+def load_entity(campaign_dir, entity_id):
+    """One entry as its file has it, with nothing left out."""
+    path = Path(campaign_dir) / MEMORY_DIR / "entities" / f"{entity_id}.toml"
+    return _read(path, lambda data: _entity(data, entity_id))
+
+
 def load_store(campaign_dir):
     """Read the campaign's memory folder; never writes. No folder gives an empty store.
 
-    Aliases the model copied with their brackets are left out; the files keep them until next written.
+    Aliases the model copied with their brackets, deleted entries and references to them are left out; the files
+    keep them until next written.
     """
     memory = Path(campaign_dir) / MEMORY_DIR
     empty = MemoryStore({}, (), frozenset())
@@ -328,7 +384,13 @@ def load_store(campaign_dir):
     hooks = _read(hooks_path, _hooks) if hooks_path.exists() else ()
     log = memory / "log"
     sessions = frozenset(p.stem for p in _toml_files(log)) if log.is_dir() else frozenset()
-    return MemoryStore(clean_aliases(entities), hooks, sessions)
+    entities, hooks, deleted = split_deleted(clean_aliases(entities), hooks)
+    return MemoryStore(entities, hooks, sessions, deleted)
+
+
+def load_log_entry(path):
+    """One session's log entry, from its file."""
+    return _read(path, lambda data: _log_entry(data, path.stem))
 
 
 def load_log(campaign_dir):
@@ -336,4 +398,4 @@ def load_log(campaign_dir):
     log = Path(campaign_dir) / MEMORY_DIR / "log"
     if not log.is_dir():
         return ()
-    return tuple(_read(path, lambda data, stem=path.stem: _log_entry(data, stem)) for path in _toml_files(log))
+    return tuple(load_log_entry(path) for path in _toml_files(log))

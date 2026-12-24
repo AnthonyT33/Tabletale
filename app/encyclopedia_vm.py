@@ -1,7 +1,7 @@
 """What the campaign encyclopedia shows and does, with no Qt: the index, the open page, search and Back."""
 from dataclasses import dataclass
 
-from app.encyclopedia_pages import NEW, page_for
+from app.encyclopedia_pages import NEW, PageRef, page_for
 from app.encyclopedia_tabs import TABS, tab_counts, tab_lines, tab_of
 from app.messages import ENCYCLOPEDIA_GROUPS, MESSAGES
 from core.memory_search import SearchIndex
@@ -33,6 +33,11 @@ class EncyclopediaState:
     selected: int = -1
     new_enabled: bool = False
     review_enabled: bool = False
+    backgrounds_enabled: bool = False
+    facts_enabled: bool = False
+    details_enabled: bool = False
+    add_entry_enabled: bool = False
+    rename_enabled: bool = False
 
 
 def _row(index, rows):
@@ -44,8 +49,13 @@ def _row(index, rows):
 class EncyclopediaViewModel:
     """Read-only view of one campaign's memory store, re-read on `load`."""
 
-    def __init__(self, make_review=None):
-        self._make_review = make_review
+    def __init__(self, make_review=None, make_backgrounds=None, make_facts=None, make_details=None,
+                 make_add_entry=None, make_rename=None):
+        self._make_review, self._make_add_entry = make_review, make_add_entry
+        self._make_rename = make_rename
+        self._make_backgrounds, self._make_facts = make_backgrounds, make_facts
+        self._make_details = make_details
+        self._readable = False
         self._loaded = _NEVER
         self._query = ""
         self._tab = 0
@@ -62,7 +72,9 @@ class EncyclopediaViewModel:
 
     def state(self):
         if self._message:
-            return EncyclopediaState(message=self._message, query=self._query)
+            return EncyclopediaState(message=self._message, query=self._query,
+                                     backgrounds_enabled=self._backgrounds_offered(),
+                                     add_entry_enabled=self._add_entry_offered())
         lines = self._page.lines if self._page else ()
         return EncyclopediaState(
             query=self._query, search_enabled=True,
@@ -78,7 +90,9 @@ class EncyclopediaViewModel:
             back_enabled=bool(self._history),
             tabs=self._tab_labels(), tab_dimmed=tuple(i > 0 and n == 0 for i, n in enumerate(self._counts)),
             tab=self._tab, selected=self._selected(), new_enabled=bool(self._log),
-            review_enabled=self._reviewable())
+            review_enabled=self._reviewable(), backgrounds_enabled=self._backgrounds_offered(),
+            facts_enabled=self._facts_offered(), details_enabled=self._details_offered(),
+            add_entry_enabled=self._add_entry_offered(), rename_enabled=self._rename_offered())
 
     def _reviewable(self):
         return self._make_review is not None and not self._message
@@ -86,6 +100,45 @@ class EncyclopediaViewModel:
     def open_review(self):
         """The review dialog's view-model for the loaded campaign, or None when there is nothing to review."""
         return self._make_review(self._loaded) if self._reviewable() else None
+
+    def _backgrounds_offered(self):
+        """An empty memory still takes backgrounds; no campaign or an unreadable one takes nothing."""
+        return self._make_backgrounds is not None and self._readable
+
+    def _add_entry_offered(self):
+        return self._make_add_entry is not None and self._readable
+
+    def _on_entry(self):
+        return not self._message and self._ref is not None and self._ref.kind == "entity"
+
+    def _facts_offered(self):
+        return self._make_facts is not None and self._on_entry()
+
+    def _details_offered(self):
+        return self._make_details is not None and self._on_entry()
+
+    def _rename_offered(self):
+        return self._make_rename is not None and self._on_entry()
+
+    def open_backgrounds(self):
+        """The Backgrounds dialog's view-model, or None when it isn't offered."""
+        return self._make_backgrounds(self._loaded) if self._backgrounds_offered() else None
+
+    def open_add_entry(self):
+        """The Add an entry dialog's view-model, or None when it isn't offered."""
+        return self._make_add_entry(self._loaded) if self._add_entry_offered() else None
+
+    def open_facts(self):
+        """The Edit facts dialog's view-model for the open entry, or None when no entry's page is open."""
+        return self._make_facts(self._loaded, self._ref.key) if self._facts_offered() else None
+
+    def open_details(self):
+        """The status and summary dialog's view-model for the open entry, or None when no entry's page is open."""
+        return self._make_details(self._loaded, self._ref.key) if self._details_offered() else None
+
+    def open_rename(self):
+        """The Rename or delete dialog's view-model, or None when no entry's page is open."""
+        return self._make_rename(self._loaded, self._ref.key) if self._rename_offered() else None
 
     def _tab_labels(self):
         names = (MESSAGES["encyclopedia_tab_all"], *(ENCYCLOPEDIA_GROUPS[t] for t in TABS[1:]))
@@ -105,6 +158,7 @@ class EncyclopediaViewModel:
         if not same:
             self._query, self._tab = "", 0
         self._loaded = campaign_dir
+        self._readable = False
         if campaign_dir is None:
             self._reset(MESSAGES["encyclopedia_no_campaign"])
             return
@@ -113,6 +167,7 @@ class EncyclopediaViewModel:
         except CampaignMemoryError as e:
             self._reset(MESSAGES["encyclopedia_unreadable"].format(path=e.path))
             return
+        self._readable = True
         if not store.entities and not store.hooks and not log:
             self._reset(MESSAGES["encyclopedia_empty"])
             return
@@ -156,6 +211,12 @@ class EncyclopediaViewModel:
         before = self._ref
         self._go(_row(index, self._page.lines if self._page else ()).target)
         if self._ref != before:
+            self._reveal()
+
+    def show_entry(self, entity_id):
+        """Open an entry's page with its row on show, whatever the search or category hid; Back leads here."""
+        if not self._message:
+            self._go(PageRef("entity", entity_id))
             self._reveal()
 
     def back(self):

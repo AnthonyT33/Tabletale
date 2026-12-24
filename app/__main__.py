@@ -11,9 +11,14 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from app.add_entry_vm import AddEntryViewModel
+from app.backgrounds_vm import BackgroundsViewModel
+from app.details_vm import DetailsViewModel
 from app.diagnostics import LastErrorStore, install_excepthook
 from app.diagnostics_vm import DiagnosticsViewModel
 from app.encyclopedia_vm import EncyclopediaViewModel
+from app.entry_vm import EntryViewModel
+from app.facts_vm import FactsViewModel
 from app.handoff_dialog import copy_to_clipboard
 from app.handoff_vm import load_guides, make_handoff_vm
 from app.home_vm import HomeViewModel
@@ -107,12 +112,30 @@ def _notes_wiring():
 
 
 def _encyclopedia_wiring(process):
-    """The Campaign tab's view-model and its review dialog's factory; `process` is as in `_recording_wiring`."""
-    def make_review(campaign_dir):
-        return MemoryReviewViewModel(campaign_dir, app_dir=project_root(), busy=lambda: process().running(),
-                                     now=datetime.now)
+    """The Campaign tab's view-model and its dialogs' factories; `process` is as in `_recording_wiring`."""
+    def busy():
+        return process().running()
 
-    return EncyclopediaViewModel(make_review=make_review)
+    def make_review(campaign_dir):
+        return MemoryReviewViewModel(campaign_dir, app_dir=project_root(), busy=busy, now=datetime.now)
+
+    def make_backgrounds(campaign_dir):
+        return BackgroundsViewModel(campaign_dir, app_dir=project_root(), busy=busy, now=datetime.now)
+
+    def make_add_entry(campaign_dir):
+        return AddEntryViewModel(campaign_dir, app_dir=project_root(), busy=busy, now=datetime.now)
+
+    def make_facts(campaign_dir, entity_id):
+        return FactsViewModel(campaign_dir, entity_id, busy=busy, now=datetime.now)
+
+    def make_details(campaign_dir, entity_id):
+        return DetailsViewModel(campaign_dir, entity_id, busy=busy, now=datetime.now)
+
+    def make_rename(campaign_dir, entity_id):
+        return EntryViewModel(campaign_dir, entity_id, app_dir=project_root(), busy=busy, now=datetime.now)
+
+    return EncyclopediaViewModel(make_review=make_review, make_backgrounds=make_backgrounds, make_facts=make_facts,
+                                 make_details=make_details, make_add_entry=make_add_entry, make_rename=make_rename)
 
 
 def _update_wiring(settings_dir):

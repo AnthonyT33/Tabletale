@@ -34,6 +34,11 @@ def make_list(delegate=EntriesDelegate):
 
 class EncyclopediaPanel(QWidget):
     review_requested = Signal()
+    backgrounds_requested = Signal()
+    facts_requested = Signal()
+    details_requested = Signal()
+    add_entry_requested = Signal()
+    rename_requested = Signal()
 
     def __init__(self, vm):
         super().__init__()
@@ -50,10 +55,7 @@ class EncyclopediaPanel(QWidget):
         self.entries = make_list()
         self.entries.itemClicked.connect(lambda item: self._open(self.entries.row(item)))
         self.entries_empty = make_label("empty")
-        self.back = QPushButton(MESSAGES["encyclopedia_back"])
-        self.back.clicked.connect(self._back)
-        self.back.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.page_title = make_label("heading")
+        header = self._build_header()
         self.lines = make_list()
         self.lines.itemClicked.connect(lambda item: self._follow(self.lines.row(item)))
         self.page_empty = make_label("empty")
@@ -64,9 +66,6 @@ class EncyclopediaPanel(QWidget):
         left.addLayout(tabs)
         left.addWidget(self.entries_empty)
         left.addWidget(self.entries, 1)
-        header = QHBoxLayout()
-        header.addWidget(self.back, 0, Qt.AlignmentFlag.AlignLeft)
-        header.addWidget(self.page_title, 1)
         right = QVBoxLayout()
         right.addLayout(header)
         right.addWidget(self.page_empty)
@@ -78,26 +77,80 @@ class EncyclopediaPanel(QWidget):
         self.content = QWidget()
         content = QVBoxLayout(self.content)
         content.setContentsMargins(0, 0, 0, 0)
-        set_spacing(content, gap="md")
-        content.addLayout(self._build_search_row())
         content.addLayout(body, 1)
         layout = QVBoxLayout(self)
         set_spacing(layout, "lg", "md")
         layout.addWidget(self.message)
+        layout.addLayout(self._build_search_row())
         layout.addWidget(self.content, 1)
-        self.setTabOrder(self.search, self.review)
+        layout.addStretch(0)
+        self._chain_focus()
         self.refresh()
 
+    def _build_header(self):
+        """Back and the page's title, with the open entry's buttons in a row under them."""
+        self.back = QPushButton(MESSAGES["encyclopedia_back"])
+        self.back.clicked.connect(self._back)
+        self.back.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.page_title = make_label("heading")
+        policy = self.page_title.sizePolicy()
+        policy.setHorizontalPolicy(QSizePolicy.Policy.Ignored)  # a long word must not push the columns
+        self.page_title.setSizePolicy(policy)
+        self.edit_details = QPushButton(MESSAGES["memory_edit_details_button"])
+        self.edit_details.clicked.connect(lambda _=False: self.details_requested.emit())
+        self.edit_details.setToolTip(MESSAGES["memory_edit_details_tip"])
+        self.edit_details.setAccessibleDescription(MESSAGES["memory_edit_details_tip"])
+        self.edit_facts = QPushButton(MESSAGES["memory_edit_facts_button"])
+        self.edit_facts.clicked.connect(lambda _=False: self.facts_requested.emit())
+        self.rename_entry = QPushButton(MESSAGES["memory_edit_rename_button"])
+        self.rename_entry.clicked.connect(lambda _=False: self.rename_requested.emit())
+        self.rename_entry.setToolTip(MESSAGES["memory_edit_rename_tip"])
+        self.rename_entry.setAccessibleDescription(MESSAGES["memory_edit_rename_tip"])
+        for made in (self.edit_details, self.edit_facts, self.rename_entry):
+            made.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        title_row, buttons = QHBoxLayout(), QHBoxLayout()
+        for row in (title_row, buttons):
+            row.setContentsMargins(0, 0, 0, 0)
+            set_spacing(row, gap="sm")
+        title_row.addWidget(self.back, 0, Qt.AlignmentFlag.AlignLeft)
+        title_row.addWidget(self.page_title, 1)
+        buttons.addWidget(self.edit_details)
+        buttons.addWidget(self.edit_facts)
+        buttons.addStretch(1)
+        buttons.addWidget(self.rename_entry)
+        header = QVBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        set_spacing(header, gap="sm")
+        header.addLayout(title_row)
+        header.addLayout(buttons)
+        return header
+
     def _build_search_row(self):
-        """The search box, then Review suggestions… at its end, where it adds no height."""
+        """The search box, then the page-wide buttons at its end, where they add no height.
+
+        It sits outside the content, so Add an entry… and Backgrounds… can stand under an empty page's message.
+        """
+        self.add_entry = QPushButton(MESSAGES["memory_edit_entry_button"])
+        self.add_entry.clicked.connect(lambda _=False: self.add_entry_requested.emit())
+        self.backgrounds = QPushButton(MESSAGES["memory_edit_backgrounds_button"])
+        self.backgrounds.clicked.connect(lambda _=False: self.backgrounds_requested.emit())
         self.review = QPushButton(MESSAGES["memory_review_button"])
         self.review.clicked.connect(lambda _=False: self.review_requested.emit())
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         set_spacing(row, gap="sm")
         row.addWidget(self.search, 1)
+        row.addWidget(self.add_entry)
+        row.addWidget(self.backgrounds)
         row.addWidget(self.review)
+        row.addStretch(0)
         return row
+
+    def _chain_focus(self):
+        chain = (self.search, self.add_entry, self.backgrounds, self.review, self.new, *self.chips.buttons(), self.entries,
+                 self.back, self.edit_details, self.edit_facts, self.rename_entry, self.lines)
+        for before, after in zip(chain, chain[1:]):
+            self.setTabOrder(before, after)
 
     def _build_tabs(self):
         """The category chips: a fixed grid of two columns, so a changing count never moves anything."""
@@ -125,6 +178,7 @@ class EncyclopediaPanel(QWidget):
         self.message.setText(state.message)
         self.message.setVisible(bool(state.message))
         self.content.setVisible(not state.message)
+        self.search.setVisible(not state.message)
         if self.search.text() != state.query:
             self.search.blockSignals(True)
             self.search.setText(state.query)
@@ -139,6 +193,11 @@ class EncyclopediaPanel(QWidget):
         self.back.setEnabled(state.back_enabled)
         self.new.setEnabled(state.new_enabled)
         self.review.setVisible(state.review_enabled)
+        self.add_entry.setVisible(state.add_entry_enabled)
+        self.backgrounds.setVisible(state.backgrounds_enabled)
+        self.edit_details.setVisible(state.details_enabled)
+        self.edit_facts.setVisible(state.facts_enabled)
+        self.rename_entry.setVisible(state.rename_enabled)
         self._show_tabs(state)
         self._select(state.selected)
 

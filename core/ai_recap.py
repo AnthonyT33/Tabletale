@@ -3,6 +3,7 @@ import hashlib
 import json
 
 from core.ai_engine import EngineError
+from core.fair_share import share_limit
 from core.fileio import atomic_write_json
 
 RECAP_FILE = "recap.json"
@@ -27,16 +28,6 @@ RECAP_SCHEMA = {"type": "object", "properties": {"recap": {"type": "string"}}, "
 _REASONS = ("", "unreadable", "truncated", "empty", "too_long")
 
 
-def _byte_limit(sizes, budget):
-    """The most bytes any one summary may take so that all fit in `budget`; None when nothing has to be cut."""
-    for position, size in enumerate(sorted(sizes)):
-        share = budget // (len(sizes) - position)
-        if size > share:
-            return share
-        budget -= size
-    return None
-
-
 def _cut(summary, limit):
     encoded = summary.encode("utf-8")
     if len(encoded) <= limit:
@@ -49,7 +40,7 @@ def recap_prompt(parts):
     prefixes = [f"- Part {number}: " for number, _ in parts]
     fixed = len(_SYSTEM_PROMPT.encode("utf-8")) + len("\n".join(prefixes).encode("utf-8"))
     summaries = [summary for _, summary in parts]
-    limit = _byte_limit([len(s.encode("utf-8")) for s in summaries], RECAP_PROMPT_BYTES - fixed)
+    limit = share_limit([len(s.encode("utf-8")) for s in summaries], RECAP_PROMPT_BYTES - fixed)
     if limit is not None:
         if limit < MIN_SUMMARY_BYTES:
             return None
